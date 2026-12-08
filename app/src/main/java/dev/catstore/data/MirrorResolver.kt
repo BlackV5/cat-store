@@ -52,6 +52,38 @@ object MirrorResolver {
         return resolved
     }
 
+    /**
+     * Candidates for a GitHub API call. Only mirrors explicitly marked for API use are tried, and
+     * only `{url}` templates can wrap an API URL — the `{owner}/{repo}/{asset}` form describes a
+     * release download path and cannot address the API. Direct access is always last.
+     */
+    fun apiCandidates(apiUrl: String, mirrors: List<MirrorSetting>): List<MirrorCandidate> {
+        val result = mutableListOf<MirrorCandidate>()
+        mirrors.filter { it.enabled && it.apiEnabled }.forEach { mirror ->
+            applyApi(mirror.template, apiUrl)?.let { resolved ->
+                result += MirrorCandidate(label = "数据镜像 · ${mirror.name}", url = resolved, mirrorId = mirror.id)
+            }
+        }
+        result += MirrorCandidate(label = "直连 GitHub", url = apiUrl, mirrorId = null)
+        return result
+    }
+
+    fun applyApi(template: String, url: String): String? {
+        val trimmed = template.trim()
+        if (!trimmed.startsWith("https://", ignoreCase = true)) return null
+        if ("{url}" !in trimmed) return null
+        val resolved = trimmed.replace("{url}", url)
+        if (!resolved.startsWith("https://", ignoreCase = true)) return null
+        if (resolved.contains('{') || resolved.contains('}')) return null
+        return resolved
+    }
+
+    /** API mirroring needs the full-URL form; surface that before saving. */
+    fun validateApiTemplate(template: String): String? {
+        if ("{url}" !in template) return "代理 GitHub API 的镜像必须使用 {url} 形式"
+        return validateTemplate(template)
+    }
+
     fun validateTemplate(template: String): String? {
         val trimmed = template.trim()
         if (trimmed.isEmpty()) return "镜像地址不能为空"

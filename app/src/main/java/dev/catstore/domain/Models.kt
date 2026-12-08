@@ -150,6 +150,8 @@ data class MirrorSetting(
     val name: String,
     val template: String,
     val enabled: Boolean = false,
+    /** Also proxy api.github.com requests (search, releases). Requires a `{url}` template. */
+    val apiEnabled: Boolean = false,
 )
 
 @Serializable

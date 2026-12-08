@@ -1,5 +1,6 @@
 package dev.catstore.data
 
+import dev.catstore.domain.MirrorSetting
 import dev.catstore.domain.ReleaseAsset
 import dev.catstore.domain.ReleaseInfo
 import dev.catstore.domain.RepoSummary
@@ -18,7 +19,10 @@ import java.util.concurrent.TimeUnit
 
 class ApiException(message: String) : Exception(message)
 
-class GithubApi(private val json: Json) {
+class GithubApi(
+    private val json: Json,
+    private val mirrors: () -> List<MirrorSetting> = { emptyList() },
+) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -48,6 +52,20 @@ class GithubApi(private val json: Json) {
     }
 
     private suspend inline fun <reified T> getJson(url: HttpUrl): T = withContext(Dispatchers.IO) {
+        var lastError: ApiException? = null
+        // Mirrors marked for API use are tried first; a plain direct request is always the last
+        // candidate, so a mirror that mangles the response can never become the final answer.
+        for (candidate in MirrorResolver.apiCandidates(url.toString(), mirrors())) {
+            try {
+                return@withContext fetch<T>(candidate.url)
+            } catch (e: ApiException) {
+                lastError = e
+            }
+        }
+        throw lastError ?: ApiException("GitHub 请求失败")
+    }
+
+    private inline fun <reified T> fetch(url: String): T {
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/vnd.github+json")
@@ -60,7 +78,7 @@ class GithubApi(private val json: Json) {
             if (!response.isSuccessful) {
                 throw ApiException(describeError(response.code, text, response.header("X-RateLimit-Remaining")))
             }
-            try {
+            return try {
                 json.decodeFromString<T>(text)
             } catch (e: Exception) {
                 throw ApiException("GitHub 返回了无法解析的数据")

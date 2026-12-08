@@ -26,7 +26,7 @@ class AppGraph(context: Context) {
 
     val settings = SettingsStore(File(appContext.filesDir, "catstore/settings.json"), json)
     val library = LibraryStore(File(appContext.filesDir, "catstore/library.json"), json)
-    val api = GithubApi(json)
+    val api = GithubApi(json) { settings.current.mirrors }
     val downloader = PayloadDownloader(appContext)
     val inspector = ApkInspector(appContext)
     val installer = ApkInstaller(appContext)
