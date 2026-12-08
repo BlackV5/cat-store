@@ -7,12 +7,12 @@
 ## 功能
 
 - 检索 GitHub 仓库（匿名 API，无需登录），查看 Release 与 APK 资产
-- 锁定指定 asset：更新时只解析同一文件；应用库中可随时上锁 / 解锁
-- 自定义镜像：排序、启停、测速、失败回退直连，默认全部关闭
-- 导入两种模式：按名称自动匹配、手动多选；未匹配到仓库的进「待关联」逐个补
+- 锁定指定 asset：在资产列表里挑选要锁定的文件，之后更新只解析同一文件；可随时解锁
+- 自定义镜像：排序、启停、测速、失败回退直连，默认全部关闭；可选同时代理 GitHub API
+- 导入：弹窗多选已安装应用 → 按名称自动匹配仓库 → 未匹配的进「待关联」逐个补
 - 安装前校验包名、versionCode、签名；阻止签名不一致与降级
 - 关于页：自身版本检查、第三方库与项目链接
-- debug / release 共用同一签名，CI 校验签名漂移
+- debug / release 共用同一签名，CI 校验签名漂移，Release 自动附变更内容
 
 ## 快速开始
 
@@ -38,7 +38,9 @@ git add version.properties && git commit -m "release: v1.0.1"
 git tag v1.0.1 && git push origin main --tags
 ```
 
-推 `v*` tag 触发 `.github/workflows/release.yml`：从 tag 取版本 → 拒绝会让 `versionCode` 倒退的 tag → 恢复 keystore → `assembleRelease` → `apksigner` 比对 `signing/fingerprint.txt` → `aapt2 dump badging` 核对版本号 → 上传 APK + `.sha256` 并创建 Release。
+推 `v*` tag 触发 `.github/workflows/release.yml`：从 tag 取版本 → 拒绝会让 `versionCode` 倒退的 tag → 恢复 keystore → `assembleRelease` → `apksigner` 比对 `signing/fingerprint.txt` → `aapt2 dump badging` 核对版本号 → 取上一个 tag 到本 tag 的提交生成变更说明 → 上传 APK + `.sha256` 并创建 Release。
+
+Release 的说明由 `git log <上个 tag>..<本 tag>` 的提交标题生成（最多 40 条），所以提交信息写清楚，发布页就有可读的变更内容；同一版本重跑会用新的说明覆盖旧说明。
 
 需要 4 个 Secrets：`KEYSTORE_BASE64`（`base64 -w0 keystore/catstore-release.bin`）、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`，缺任意一个都会直接失败。
 
@@ -63,15 +65,21 @@ catstore-1.5.0-arm64-v8a.apk  ->  catstore-#.#.#-arm64-v8a.apk   （匹配）
 
 ### 镜像
 
-支持 `{url}` 与完整路径两种模板：`https://ghfast.top/{url}`、`https://ghproxy.net/https://github.com/{owner}/{repo}/releases/download/{tag}/{asset}`。只改写资产域名，API 永远直连；按顺序尝试已启用镜像，全部失败后回退直连；只接受 `https://`，明文流量已在 manifest 关闭。
+下载支持两种模板：`https://ghfast.top/{url}`、`https://ghproxy.net/https://github.com/{owner}/{repo}/releases/download/{tag}/{asset}`。按顺序尝试已启用镜像，全部失败后回退直连；只接受 `https://`，明文流量已在 manifest 关闭。
+
+镜像可单独开启「代理 GitHub API」：搜索、Release 等数据请求也先走该镜像，失败同样回退直连。只有 `{url}` 形式能包住 `api.github.com` 的完整地址，所以这种开关对路径模板无效（保存时会提示）。
 
 ### 导入
 
-- **按名称自动匹配**：勾选已安装应用 → 每个应用检索一次 GitHub → 从候选里改选或选「不关联」→ 勾选后导入。
-- **手动多选**：多选 APK（`OpenMultipleDocuments`）/ 已安装应用，不检索仓库直接入库。
+- **选择应用**：导入页只显示已选的条目，点「选择」弹出全屏列表（支持过滤、全选、逐个移除），选完确认后回到导入页。
+- **按名称匹配**：每个已选应用检索一次 GitHub → 从候选里改选或选「不关联」→ 勾选后导入。
 - **待关联**：没有仓库的条目集中列出，粘贴 `owner/repo` 或输入名称检索，校验通过才写入。应用库顶部与卡片上都有入口。
 
 清单导入导出保留（`.catpack`）：逐项校验 owner/repo、包名、asset 名，重复跳过，坏文件不崩溃。签名不一致时一律禁止导入，不做“尽力安装”。
+
+### 锁定文件的选择
+
+应用库与仓库详情页的锁行点开后是资产列表（按 Release 分组，只列 APK，标注大小与 ABI，当前锁定的文件打勾），选中任意一个即锁定；再点「解锁」回到跟随最新 Release。不再由程序替你猜该锁哪个文件。
 
 ### 签名与升级
 
@@ -120,12 +128,12 @@ tools/      生成 keystore、改版本号、收集产物
 
 ## 验收要点
 
-- 搜索 → 详情 → 锁定 `*-arm64-v8a.apk` → 安装成功。
+- 搜索 → 详情 → 在资产列表里选中 `*-arm64-v8a.apk` 锁定 → 安装成功。
 - 新版本换名后仍能匹配同一指纹；删除该文件时提示「锁定文件缺失」，不换文件、不误装。
-- 启用坏镜像后能自动回退直连；测速显示可用性与延迟。
+- 启用坏镜像后能自动回退直连；开启「代理 GitHub API」后搜索与 Release 仍可用。
 - 同包名不同签名、或 versionCode 更低的文件：安装前被阻止并显示摘要。
-- 自动匹配能列出候选并生效改选；手动多选无重复；「待关联」补仓库后卡片变为可安装。
-- 卡片上解锁后跟随最新 Release，上锁后只下载同一指纹文件。
+- 导入：弹窗可过滤、全选、逐个移除；确认后导入页只显示已选条目；自动匹配能改选候选；「待关联」补仓库后卡片变为可安装。
+- 卡片上点「选择文件」能列出多个 Release 的 APK，选中哪个就锁哪个；点「解锁」恢复跟随最新 Release。
 - 导出清单 → 重装 → 导入可恢复，重复项跳过，坏 JSON 不崩溃。
 - 同一 keystore 先装 debug 再装 release 可覆盖升级。
 - 安装后 `filesDir/payloads` 中只有 `.bin`，没有 `.apk`。
