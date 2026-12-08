@@ -4,22 +4,26 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- 耳朵 -->
     <path
         android:fillColor="#FFF9F0"
-        android:pathData="M32,48 L29,24 L47,35 Z" />
+        android:pathData="M33,47 L25,25 L48,36 Z" />
     <path
         android:fillColor="#FFF9F0"
-        android:pathData="M76,48 L79,24 L61,35 Z" />
+        android:pathData="M75,47 L83,25 L60,36 Z" />
+    <!-- 圆脸 -->
     <path
         android:fillColor="#FFF9F0"
-        android:pathData="M54,34 C38,34 30,46 30,62 C30,80 40,90 54,90 C68,90 78,80 78,62 C78,46 70,34 54,34 Z" />
+        android:pathData="M54,35 A26,26 0 1,0 54,87 A26,26 0 1,0 54,35 Z" />
+    <!-- 眼睛 -->
     <path
         android:fillColor="#201B16"
-        android:pathData="M45,61 m-3.4,0 a3.4,3.4 0 1,0 6.8,0 a3.4,3.4 0 1,0 -6.8,0 Z" />
+        android:pathData="M45,57 m-3.6,0 a3.6,3.6 0 1,0 7.2,0 a3.6,3.6 0 1,0 -7.2,0 Z" />
     <path
         android:fillColor="#201B16"
-        android:pathData="M63,61 m-3.4,0 a3.4,3.4 0 1,0 6.8,0 a3.4,3.4 0 1,0 -6.8,0 Z" />
+        android:pathData="M63,57 m-3.6,0 a3.6,3.6 0 1,0 7.2,0 a3.6,3.6 0 1,0 -7.2,0 Z" />
+    <!-- 鼻子 -->
     <path
         android:fillColor="#E8724C"
-        android:pathData="M50,70 L58,70 L54,74 Z" />
+        android:pathData="M50,66 L58,66 L54,70 Z" />
 </vector>
