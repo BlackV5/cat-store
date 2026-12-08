@@ -2,6 +2,7 @@ package dev.catstore.data
 
 import android.content.Context
 import android.net.Uri
+import dev.catstore.CatStoreInfo
 import dev.catstore.domain.ApkInfo
 import dev.catstore.domain.AssetIdentity
 import dev.catstore.domain.AssetPicker
@@ -220,12 +221,32 @@ class ImportService(
         withContext(Dispatchers.IO) {
             val keyword = searchKeyword(label, packageName)
             if (keyword.isEmpty()) return@withContext emptyList()
-            try {
+            val found = try {
                 rank(api.searchRepositories(keyword), label)
             } catch (e: ApiException) {
                 throw ImportException(e.message ?: "检索失败")
             }
+            // Own repository first: searching by name rarely surfaces it, and using the app to
+            // track its own releases is a supported case.
+            if (packageName != context.packageName) {
+                found
+            } else {
+                val self = selfSummary()
+                (listOf(self) + found.filterNot { it.fullName.equals(self.fullName, true) })
+                    .take(MAX_CANDIDATES)
+            }
         }
+
+    private fun selfSummary(): RepoSummary = RepoSummary(
+        owner = CatStoreInfo.REPO_OWNER,
+        name = CatStoreInfo.REPO_NAME,
+        fullName = CatStoreInfo.REPO_LABEL,
+        description = null,
+        stars = 0,
+        language = "Kotlin",
+        avatarUrl = null,
+        htmlUrl = CatStoreInfo.PROJECT_URL,
+    )
 
     /** Free-form search used by the "link a repository later" dialog. */
     suspend fun search(keyword: String): List<RepoSummary> = withContext(Dispatchers.IO) {

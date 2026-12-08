@@ -132,9 +132,9 @@ class InstalledApps(private val context: Context) {
         return packages.asSequence()
             .filter { info ->
                 val app = info.applicationInfo ?: return@filter false
-                app.packageName in launchable &&
-                    (app.flags and ApplicationInfo.FLAG_SYSTEM) == 0 &&
-                    info.packageName != context.packageName
+                // Cat Store itself is listed too: tracking your own app is the normal way to keep
+                // the app updated from its own releases, so it must not be filtered out.
+                app.packageName in launchable && (app.flags and ApplicationInfo.FLAG_SYSTEM) == 0
             }
             .map { info ->
                 val app = info.applicationInfo

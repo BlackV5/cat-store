@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -30,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -37,8 +39,8 @@ import dev.catstore.ui.StoreUiState
 import dev.catstore.ui.StoreViewModel
 
 /**
- * 全屏选择已安装应用。已经入库的条目直接标「已在库」，并可一键只看未导入的，
- * 这样重复导入不会混在同一串列表里。
+ * 全屏选择已安装应用。每行都带应用图标，已经入库的条目置灰不可再选，
+ * 顶部还能一键只看未导入的，避免重复导入混在同一串列表里。
  */
 @Composable
 fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
@@ -49,8 +51,9 @@ fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
     val libraryPackages = remember(state.library) { state.library.map { it.packageName }.toSet() }
     val keyword = importState.visibleInstalled()
     val visible = if (onlyNew) keyword.filterNot { it.packageName in libraryPackages } else keyword
-    val visiblePackages = visible.map { it.packageName }
-    val allVisibleSelected = visiblePackages.isNotEmpty() && visiblePackages.all { it in importState.pickerDraft }
+    val selectable = visible.filterNot { it.packageName in libraryPackages }.map { it.packageName }
+    val allSelected = selectable.isNotEmpty() && selectable.all { it in importState.pickerDraft }
+    val libraryCount = keyword.count { it.packageName in libraryPackages }
 
     Dialog(onDismissRequest = viewModel::closeAppPicker) {
         Surface(
@@ -67,7 +70,11 @@ fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "已选 ${importState.pickerDraft.size} 个 · 共 ${importState.installedApps.size} 个",
+                            text = if (libraryCount > 0) {
+                                "已选 ${importState.pickerDraft.size} 个 · 已入库 $libraryCount 个不可选"
+                            } else {
+                                "已选 ${importState.pickerDraft.size} 个 · 共 ${importState.installedApps.size} 个"
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -109,17 +116,17 @@ fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                         CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                     } else {
                         CatTextButton(
-                            text = if (allVisibleSelected) "取消全选" else "全选",
+                            text = if (allSelected) "取消全选" else "全选",
                             onClick = {
                                 val base = importState.pickerDraft
-                                val next = if (allVisibleSelected) {
-                                    base - visiblePackages.toSet()
+                                val next = if (allSelected) {
+                                    base - selectable.toSet()
                                 } else {
-                                    base + visiblePackages
+                                    base + selectable
                                 }
                                 viewModel.setPickerDraft(next)
                             },
-                            enabled = visiblePackages.isNotEmpty(),
+                            enabled = selectable.isNotEmpty(),
                         )
                     }
                 }
@@ -135,22 +142,36 @@ fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                     LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
                         items(items = visible, key = { it.packageName }) { app ->
                             val inLibrary = app.packageName in libraryPackages
+                            val checked = app.packageName in importState.pickerDraft
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { viewModel.togglePickerDraft(app.packageName) }
-                                    .padding(vertical = 2.dp),
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .clickable(enabled = !inLibrary) {
+                                        viewModel.togglePickerDraft(app.packageName)
+                                    }
+                                    .padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Checkbox(
-                                    checked = app.packageName in importState.pickerDraft,
-                                    onCheckedChange = { viewModel.togglePickerDraft(app.packageName) },
+                                    checked = checked,
+                                    onCheckedChange = null,
+                                    enabled = !inLibrary,
                                 )
-                                Column(modifier = Modifier.weight(1f).padding(start = 2.dp)) {
+                                PackageIcon(
+                                    packageName = app.packageName,
+                                    label = app.label,
+                                    size = 36.dp,
+                                )
+                                Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
                                     Text(
                                         text = app.label,
                                         style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        color = if (inLibrary) {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -163,6 +184,7 @@ fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                                     )
                                 }
                                 if (inLibrary) {
+                                    Box(modifier = Modifier.width(8.dp))
                                     StatusPill(
                                         text = "已在库",
                                         container = MaterialTheme.colorScheme.surfaceVariant,

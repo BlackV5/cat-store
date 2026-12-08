@@ -491,10 +491,12 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
 
     fun openAppPicker() {
         _state.update { current ->
+            val inLibrary = current.library.map { it.packageName }.toSet()
             current.copy(
                 importState = current.importState.copy(
                     pickerOpen = true,
-                    pickerDraft = current.importState.selected,
+                    // 已在库的条目不可再选，草稿里也一并剔除。
+                    pickerDraft = current.importState.selected - inLibrary,
                     pickerFilter = "",
                     error = null,
                 ),
@@ -512,6 +514,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     fun togglePickerDraft(packageName: String) {
+        if (graph.library.apps.value.any { it.packageName == packageName }) return
         _state.update { current ->
             val draft = current.importState.pickerDraft
             val next = if (packageName in draft) draft - packageName else draft + packageName
@@ -549,6 +552,19 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                     // 已有结果只需按新的选择裁剪，不必重新请求一次网络。
                     matches = current.importState.matches.filterNot { it.packageName == packageName },
                     selectedMatches = current.importState.selectedMatches - packageName,
+                ),
+            )
+        }
+    }
+
+    /** 长按删除匹配结果：连同已选应用一起剔除，避免导出一个被删掉的条目。 */
+    fun removeMatch(packageName: String) {
+        _state.update { current ->
+            current.copy(
+                importState = current.importState.copy(
+                    matches = current.importState.matches.filterNot { it.packageName == packageName },
+                    selectedMatches = current.importState.selectedMatches - packageName,
+                    selected = current.importState.selected - packageName,
                 ),
             )
         }

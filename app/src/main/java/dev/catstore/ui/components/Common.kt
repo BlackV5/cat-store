@@ -1,5 +1,9 @@
 package dev.catstore.ui.components
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +24,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.IconButton
@@ -32,18 +37,26 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -156,6 +169,112 @@ fun CatAvatar(
             )
         }
     }
+}
+
+/**
+ * 已安装应用的图标。导入列表里用它区分「这是哪个应用」，读不到的图标回退成首字母方块。
+ */
+@Composable
+fun PackageIcon(
+    packageName: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp,
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val pixels = with(density) { size.roundToPx() }.coerceAtLeast(1)
+    val key = "$packageName@$pixels"
+    val icon by produceState(initialValue = PackageIconCache.get(key), key1 = key) {
+        if (value == null) {
+            val loaded = withContext(Dispatchers.IO) { loadPackageIcon(context, packageName, pixels) }
+            if (loaded != null) PackageIconCache.put(key, loaded)
+            value = loaded
+        }
+    }
+    val bitmap = icon
+    if (bitmap == null) {
+        CatAvatar(url = null, name = label, size = size, modifier = modifier)
+    } else {
+        Image(
+            bitmap = bitmap,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+                .size(size)
+                .clip(RoundedCornerShape(size * 0.28f)),
+        )
+    }
+}
+
+private fun loadPackageIcon(context: Context, packageName: String, pixels: Int): ImageBitmap? =
+    runCatching {
+        val drawable = context.packageManager.getApplicationIcon(packageName)
+        val bitmap = Bitmap.createBitmap(pixels, pixels, Bitmap.Config.ARGB_8888)
+        drawable.setBounds(0, 0, pixels, pixels)
+        drawable.draw(Canvas(bitmap))
+        bitmap.asImageBitmap()
+    }.getOrNull()
+
+private object PackageIconCache {
+    private const val LIMIT = 64
+    private val entries = object : LinkedHashMap<String, ImageBitmap>(LIMIT, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?): Boolean =
+            size > LIMIT
+    }
+
+    fun get(key: String): ImageBitmap? = synchronized(entries) { entries[key] }
+
+    fun put(key: String, icon: ImageBitmap) {
+        synchronized(entries) { entries[key] = icon }
+    }
+}
+
+/** 危险操作的统一确认框：长按删除这类不可撤销动作必须二次确认。 */
+@Composable
+fun CatConfirmDialog(
+    title: String,
+    message: String,
+    confirmText: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    destructive: Boolean = true,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        },
+        text = {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        confirmButton = {
+            CatTextButton(
+                text = confirmText,
+                onClick = onConfirm,
+                color = if (destructive) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
+            )
+        },
+        dismissButton = {
+            CatTextButton(
+                text = "取消",
+                onClick = onDismiss,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+    )
 }
 
 private fun avatarColors(name: String): List<Color> {
