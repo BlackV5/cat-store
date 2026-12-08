@@ -29,7 +29,35 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - uses: android-actions/setup-android@v3
+      - name: Ensure Android SDK
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK" ]; then
+            echo "找不到 Android SDK：$SDK" >&2
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+
+          NEED=()
+          [ -d "$SDK/platforms/android-35" ] || NEED+=("platforms;android-35")
+          [ -d "$SDK/build-tools/35.0.0" ] || NEED+=("build-tools;35.0.0")
+
+          if [ "${#NEED[@]}" -gt 0 ]; then
+            SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
+            if [ ! -x "$SDKMGR" ]; then
+              SDKMGR="$(find "$SDK" -type f -name sdkmanager -print -quit)"
+            fi
+            echo "安装：${NEED[*]}"
+            yes | "$SDKMGR" --sdk_root="$SDK" --licenses > /dev/null 2>&1 || true
+            "$SDKMGR" --sdk_root="$SDK" "${NEED[@]}"
+          else
+            echo "runner 已预装 android-35 与 build-tools 35.0.0，跳过下载"
+          fi
+
+          echo "platforms:   $(ls "$SDK/platforms")"
+          echo "build-tools: $(ls "$SDK/build-tools")"
 
       - name: Resolve version
         id: version
@@ -140,6 +168,11 @@ jobs:
           NAME="${{ steps.assets.outputs.name }}"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "dist/${NAME}.apk" "dist/${NAME}.apk.sha256" --clobber
+          elif git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            # tag 已存在（手动打过）时不能再指定 --target，否则 gh 会报错
+            gh release create "$TAG" "dist/${NAME}.apk" "dist/${NAME}.apk.sha256" \
+              --title "Cat Store v${VERSION}" \
+              --generate-notes
           else
             gh release create "$TAG" "dist/${NAME}.apk" "dist/${NAME}.apk.sha256" \
               --title "Cat Store v${VERSION}" \
