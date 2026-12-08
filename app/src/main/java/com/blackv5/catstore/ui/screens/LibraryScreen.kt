@@ -1,0 +1,580 @@
+package com.blackv5.catstore.ui.screens
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.blackv5.catstore.domain.TrackedApp
+import com.blackv5.catstore.domain.VersionMath
+import com.blackv5.catstore.ui.DownloadView
+import com.blackv5.catstore.ui.MainTab
+import com.blackv5.catstore.ui.StoreUiState
+import com.blackv5.catstore.ui.StoreViewModel
+import com.blackv5.catstore.ui.components.CatAvatar
+import com.blackv5.catstore.ui.components.CatBanner
+import com.blackv5.catstore.ui.components.CatCard
+import com.blackv5.catstore.ui.components.CatConfirmDialog
+import com.blackv5.catstore.ui.components.CatPrimaryButton
+import com.blackv5.catstore.ui.components.CatSecondaryButton
+import com.blackv5.catstore.ui.components.CatTextButton
+import com.blackv5.catstore.ui.components.CatTopBar
+import com.blackv5.catstore.ui.components.EmptyState
+import com.blackv5.catstore.ui.components.ProgressBlock
+import com.blackv5.catstore.ui.components.SectionTitle
+
+/**
+ * 主页面（应用库）：上面是一条概览加两个明确的操作入口，下面按「可更新 → 已安装 → 待关联」
+ * 分区列出应用。原来每张卡片同时挂状态标签、锁定说明和两个按钮，这里合并成
+ * 一行版本信息和一条锁定栏，卡片上只剩「应用 → 版本 → 锁定文件」三层信息。
+ */
+@Composable
+fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
+    val updates = remember(state.library) { state.library.filter { it.updateAvailable } }
+    val managed = remember(state.library) { state.library.filter { it.hasRepo && !it.updateAvailable } }
+    val pending = state.pendingLinks
+    var pendingDelete by remember { mutableStateOf<TrackedApp?>(null) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            CatTopBar(
+                title = "Cat Store",
+                subtitle = "从 GitHub 安装并跟踪你的 Android 应用",
+            )
+        }
+
+        if (state.checking && state.checkProgress.isNotEmpty()) {
+            item { CatBanner(text = "正在检查更新 ${state.checkProgress}") }
+        }
+
+        when {
+            state.libraryLoading -> item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                }
+            }
+
+            state.library.isEmpty() -> item {
+                EmptyState(
+                    icon = Icons.Rounded.Apps,
+                    title = "应用库还是空的",
+                    body = "在「发现」里搜索 GitHub 仓库，锁定一个 Release 文件，就可以跟踪后续更新。",
+                    action = {
+                        CatPrimaryButton(
+                            text = "去发现应用",
+                            onClick = { viewModel.selectTab(MainTab.Discover) },
+                        )
+                    },
+                )
+            }
+
+            else -> {
+                item {
+                    OverviewCard(
+                        updates = updates.size,
+                        installed = state.library.count { it.isInstalled },
+                        pending = pending.size,
+                        checking = state.checking,
+                        onCheck = { viewModel.checkUpdates() },
+                        onImport = viewModel::openImport,
+                        onPending = viewModel::openImport,
+                    )
+                }
+
+                if (updates.isNotEmpty()) {
+                    item { SectionTitle("可更新 · ${updates.size}", modifier = Modifier.padding(top = 6.dp)) }
+                    items(items = updates, key = { it.packageName }) { app ->
+                        LibraryCard(
+                            app = app,
+                            download = state.downloads[app.packageName],
+                            onClick = { viewModel.openRepo(app.owner, app.repo) },
+                            onLongClick = { pendingDelete = app },
+                            onUpdate = { viewModel.updateApp(app) },
+                            onOpen = { viewModel.openApp(app.packageName) },
+                            onCancel = { viewModel.cancelDownload(app.packageName) },
+                            onDismiss = { viewModel.dismissDownload(app.packageName) },
+                            onPickAsset = { viewModel.openAssetPicker(app) },
+                            onUnlock = { viewModel.toggleLock(app) },
+                        )
+                    }
+                }
+
+                if (managed.isNotEmpty()) {
+                    item {
+                        SectionTitle(
+                            text = if (updates.isEmpty()) "我的应用 · ${managed.size}" else "已安装 · ${managed.size}",
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                    items(items = managed, key = { it.packageName }) { app ->
+                        LibraryCard(
+                            app = app,
+                            download = state.downloads[app.packageName],
+                            onClick = { viewModel.openRepo(app.owner, app.repo) },
+                            onLongClick = { pendingDelete = app },
+                            onUpdate = { viewModel.updateApp(app) },
+                            onOpen = { viewModel.openApp(app.packageName) },
+                            onCancel = { viewModel.cancelDownload(app.packageName) },
+                            onDismiss = { viewModel.dismissDownload(app.packageName) },
+                            onPickAsset = { viewModel.openAssetPicker(app) },
+                            onUnlock = { viewModel.toggleLock(app) },
+                        )
+                    }
+                }
+
+                if (pending.isNotEmpty()) {
+                    item { SectionTitle("待关联仓库 · ${pending.size}", modifier = Modifier.padding(top = 6.dp)) }
+                    items(items = pending, key = { it.packageName }) { app ->
+                        PendingRow(
+                            app = app,
+                            onLink = { viewModel.openLink(app.packageName) },
+                            onLongClick = { pendingDelete = app },
+                        )
+                    }
+                }
+
+                item {
+                    Text(
+                        text = "长按卡片可从应用库移除，不会卸载已安装的应用。",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 10.dp, start = 2.dp),
+                    )
+                }
+            }
+        }
+    }
+
+    val target = pendingDelete
+    if (target != null) {
+        CatConfirmDialog(
+            title = "从应用库中移除？",
+            message = "将移除「${target.displayName}」的跟踪记录。已安装的应用不会被卸载，重新导入即可恢复。",
+            confirmText = "移除",
+            onConfirm = {
+                viewModel.removeApp(target.packageName)
+                pendingDelete = null
+            },
+            onDismiss = { pendingDelete = null },
+        )
+    }
+}
+
+/** 概览与操作入口：数量用来了解规模，操作固定为「检查更新」和「导入应用」两个按钮。 */
+@Composable
+private fun OverviewCard(
+    updates: Int,
+    installed: Int,
+    pending: Int,
+    checking: Boolean,
+    onCheck: () -> Unit,
+    onImport: () -> Unit,
+    onPending: () -> Unit,
+) {
+    CatCard {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Metric(
+                    value = updates.toString(),
+                    label = "可更新",
+                    accent = if (updates > 0) MaterialTheme.colorScheme.primary else null,
+                    modifier = Modifier.weight(1f),
+                )
+                Metric(
+                    value = installed.toString(),
+                    label = "已安装",
+                    accent = null,
+                    modifier = Modifier.weight(1f),
+                )
+                Metric(
+                    value = pending.toString(),
+                    label = "待关联",
+                    accent = if (pending > 0) MaterialTheme.colorScheme.error else null,
+                    modifier = Modifier.weight(1f),
+                    onClick = if (pending > 0) onPending else null,
+                )
+            }
+
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 14.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                CatPrimaryButton(
+                    text = "检查更新",
+                    onClick = onCheck,
+                    loading = checking,
+                    icon = Icons.Rounded.Refresh,
+                    modifier = Modifier.weight(1f),
+                )
+                CatSecondaryButton(
+                    text = "导入应用",
+                    onClick = onImport,
+                    icon = Icons.Rounded.Download,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Metric(
+    value: String,
+    label: String,
+    accent: Color?,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
+    val color = accent ?: MaterialTheme.colorScheme.onSurface
+    Column(
+        modifier = if (onClick != null) modifier.clickable(onClick = onClick) else modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.headlineSmall,
+            color = color,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+    }
+}
+
+/** 已关联仓库的应用：一行应用信息、一行版本状态、一条锁定文件说明。 */
+@Composable
+private fun LibraryCard(
+    app: TrackedApp,
+    download: DownloadView?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onUpdate: () -> Unit,
+    onOpen: () -> Unit,
+    onCancel: () -> Unit,
+    onDismiss: () -> Unit,
+    onPickAsset: () -> Unit,
+    onUnlock: () -> Unit,
+) {
+    val error = app.lastError
+
+    CatCard(modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CatAvatar(url = app.iconUrl, name = app.displayName, size = 44.dp)
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = app.displayName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = app.repoFullName,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 1.dp),
+                    )
+                    VersionLine(app = app, modifier = Modifier.padding(top = 4.dp))
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+                when (download) {
+                    is DownloadView.Running, is DownloadView.Installing -> {
+                        IconButton(onClick = onCancel) {
+                            Icon(Icons.Rounded.Close, contentDescription = "取消下载")
+                        }
+                    }
+
+                    is DownloadView.Failed -> {
+                        CatPrimaryButton(text = "重试", onClick = onUpdate, compact = true)
+                    }
+
+                    else -> {
+                        when {
+                            app.updateAvailable -> CatPrimaryButton(
+                                text = "更新",
+                                onClick = onUpdate,
+                                compact = true,
+                            )
+
+                            app.isInstalled -> CatSecondaryButton(
+                                text = "打开",
+                                onClick = onOpen,
+                                compact = true,
+                            )
+
+                            else -> CatPrimaryButton(
+                                text = "安装",
+                                onClick = onUpdate,
+                                compact = true,
+                            )
+                        }
+                    }
+                }
+            }
+
+            LockRow(
+                app = app,
+                onPickAsset = onPickAsset,
+                onUnlock = onUnlock,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+
+            when (download) {
+                is DownloadView.Running -> {
+                    ProgressBlock(
+                        received = download.received,
+                        total = download.total,
+                        source = download.source,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                }
+
+                is DownloadView.Installing -> {
+                    Row(
+                        modifier = Modifier.padding(top = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                        Text(
+                            text = "正在安装…",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
+
+                is DownloadView.Failed -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ErrorOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = download.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.weight(1f).padding(start = 6.dp),
+                        )
+                        CatTextButton(text = "关闭", onClick = onDismiss)
+                    }
+                }
+
+                is DownloadView.Done -> {
+                    Text(
+                        text = "安装完成",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+
+                null -> Unit
+            }
+
+            if (error != null && download == null) {
+                Row(modifier = Modifier.padding(top = 8.dp), verticalAlignment = Alignment.Top) {
+                    Icon(
+                        imageVector = Icons.Rounded.ErrorOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp).padding(top = 1.dp),
+                    )
+                    Text(
+                        text = error,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 版本状态只有一行：可更新时显示「旧 → 新」，否则显示已安装版本或「未安装」。 */
+@Composable
+private fun VersionLine(app: TrackedApp, modifier: Modifier = Modifier) {
+    val current = app.currentVersion
+    val target = VersionMath.tagVersion(app.latestTag)
+        ?: VersionMath.versionFromName(app.latestAssetName)
+    val text: String
+    val color: Color
+    when {
+        app.pinMissing -> {
+            text = "锁定文件在最新版本中缺失"
+            color = MaterialTheme.colorScheme.error
+        }
+
+        app.updateAvailable -> {
+            text = when {
+                current != null && target != null -> "$current → $target"
+                target != null -> "可更新到 $target"
+                else -> "有新版本"
+            }
+            color = MaterialTheme.colorScheme.primary
+        }
+
+        !app.isInstalled -> {
+            text = if (target != null) "未安装 · 最新 $target" else "未安装"
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        }
+
+        else -> {
+            text = if (current != null) "$current · 已是最新" else "已是最新"
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        }
+    }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = color,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}
+
+/** 锁定栏：未锁定时提示跟随最新 Release，锁定后显示具体文件名。 */
+@Composable
+private fun LockRow(
+    app: TrackedApp,
+    onPickAsset: () -> Unit,
+    onUnlock: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val pin = app.pin
+    Surface(
+        modifier = modifier.fillMaxWidth().clickable(onClick = onPickAsset),
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 10.dp, end = 2.dp, top = 1.dp, bottom = 1.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = if (pin != null) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                contentDescription = null,
+                tint = if (pin != null) {
+                    MaterialTheme.colorScheme.tertiary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = pin?.assetName ?: "跟随最新 Release",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(start = 6.dp, end = 4.dp),
+            )
+            CatTextButton(
+                text = if (pin != null) "解锁" else "锁定",
+                onClick = if (pin != null) onUnlock else onPickAsset,
+            )
+        }
+    }
+}
+
+/** 没有仓库的条目只需要一个动作：关联。 */
+@Composable
+private fun PendingRow(
+    app: TrackedApp,
+    onLink: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    CatCard(modifier = Modifier.combinedClickable(onClick = onLink, onLongClick = onLongClick)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CatAvatar(url = app.iconUrl, name = app.displayName, size = 36.dp)
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = app.displayName,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = app.packageName,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            CatSecondaryButton(
+                text = "关联",
+                onClick = onLink,
+                icon = Icons.Rounded.Link,
+                compact = true,
+            )
+        }
+    }
+}
