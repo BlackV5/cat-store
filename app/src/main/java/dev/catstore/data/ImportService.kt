@@ -1,0 +1,312 @@
+package dev.catstore.data
+
+import android.content.Context
+import android.net.Uri
+import dev.catstore.domain.ApkInfo
+import dev.catstore.domain.AssetIdentity
+import dev.catstore.domain.AssetPicker
+import dev.catstore.domain.ImportCandidate
+import dev.catstore.domain.RepoSummary
+import dev.catstore.domain.TrackedApp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+
+class ImportException(message: String) : Exception(message)
+
+@Serializable
+data class LibraryExport(
+    val schema: Int = 1,
+    val exportedAt: Long = 0L,
+    val apps: List<TrackedApp> = emptyList(),
+)
+
+data class ParsedImport(
+    val apps: List<TrackedApp>,
+    val failed: Int,
+    val details: List<String>,
+)
+
+object RepoRef {
+    private val SEGMENT = Regex("""^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,98})$""")
+
+    fun parse(input: String): Pair<String, String>? {
+        val trimmed = input.trim()
+        if (trimmed.isEmpty()) return null
+        val path = if (trimmed.contains("github.com/", ignoreCase = true)) {
+            trimmed.substringAfter("github.com/", "")
+        } else {
+            trimmed
+        }
+        val cleaned = path.trim().trim('/').removeSuffix(".git")
+        val parts = cleaned.split('/').filter { it.isNotBlank() }
+        if (parts.size != 2) return null
+        val owner = parts[0]
+        val repo = parts[1]
+        if (!SEGMENT.matches(owner) || !SEGMENT.matches(repo)) return null
+        if (owner == "." || repo == "." || owner == ".." || repo == "..") return null
+        return owner to repo
+    }
+}
+
+class ImportService(
+    private val context: Context,
+    private val api: GithubApi,
+    private val inspector: ApkInspector,
+    private val json: Json,
+) {
+    private val packagePattern = Regex("""^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$""")
+    private val assetPattern = Regex("""^[^/\\]{1,255}$""")
+
+    fun exportJson(apps: List<TrackedApp>): String =
+        json.encodeToString(
+            LibraryExport.serializer(),
+            LibraryExport(schema = 1, exportedAt = System.currentTimeMillis(), apps = apps),
+        )
+
+    suspend fun writeExport(uri: Uri, apps: List<TrackedApp>): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { output ->
+                output.write(exportJson(apps).toByteArray(Charsets.UTF_8))
+                output.flush()
+            } ?: return@withContext false
+            true
+        }.getOrDefault(false)
+    }
+
+    suspend fun readImport(uri: Uri): ParsedImport = withContext(Dispatchers.IO) {
+        val bytes = readLimited(uri, MAX_IMPORT_BYTES) ?: throw ImportException("无法读取所选文件")
+        val text = String(bytes, Charsets.UTF_8).removePrefix("\uFEFF")
+        val decoded: List<TrackedApp> = try {
+            json.decodeFromString<LibraryExport>(text).apps
+        } catch (e: Exception) {
+            try {
+                json.decodeFromString<List<TrackedApp>>(text)
+            } catch (e2: Exception) {
+                throw ImportException("文件不是有效的 Cat Store 清单")
+            }
+        }
+
+        val details = mutableListOf<String>()
+        var failed = 0
+        val accepted = linkedMapOf<String, TrackedApp>()
+
+        decoded.forEach { raw ->
+            val label = "${raw.owner}/${raw.repo}"
+            val app = sanitize(raw)
+            if (app == null) {
+                failed++
+                details += "跳过无效条目：$label"
+                return@forEach
+            }
+            if (app.packageName in accepted) {
+                details += "跳过重复条目：${app.packageName}"
+                return@forEach
+            }
+            val local = inspector.installed(app.packageName)
+            val merged = if (local != null) {
+                app.copy(
+                    installedVersionName = local.versionName,
+                    installedVersionCode = local.versionCode,
+                    signatureSha256 = local.signatureSha256 ?: app.signatureSha256,
+                )
+            } else {
+                app.copy(
+                    installedVersionName = null,
+                    installedVersionCode = 0L,
+                    installedTag = null,
+                    installedPublishedAt = null,
+                    installedDigest = null,
+                    updateAvailable = false,
+                    pinMissing = false,
+                    lastError = null,
+                )
+            }
+            accepted[merged.packageName] = merged
+        }
+
+        ParsedImport(accepted.values.toList(), failed, details)
+    }
+
+    suspend fun stageApk(uri: Uri): ApkInfo = withContext(Dispatchers.IO) {
+        val directory = File(context.cacheDir, "imports").apply { mkdirs() }
+        val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+        runCatching {
+            directory.listFiles()?.forEach { if (it.lastModified() < cutoff) it.delete() }
+        }
+
+        val file = File(directory, "import-${UUID.randomUUID()}.bin")
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                file.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        total += read
+                        if (total > MAX_APK_BYTES) throw ImportException("APK 文件超过 300 MB 限制")
+                        output.write(buffer, 0, read)
+                    }
+                }
+            } ?: throw ImportException("无法读取所选 APK")
+        } catch (e: ImportException) {
+            file.delete()
+            throw e
+        } catch (e: Exception) {
+            file.delete()
+            throw ImportException("复制 APK 失败：${e.message ?: "未知错误"}")
+        }
+
+        if (file.length() <= 0L) {
+            file.delete()
+            throw ImportException("所选 APK 为空")
+        }
+
+        val info = inspector.inspect(file)
+        if (info == null) {
+            file.delete()
+            throw ImportException("无法解析 APK，文件可能已损坏")
+        }
+        info
+    }
+
+    fun discard(file: File) {
+        runCatching { file.delete() }
+    }
+
+    suspend fun validateRepo(
+        owner: String,
+        repo: String,
+        deviceAbis: List<String>,
+    ): ImportCandidate = withContext(Dispatchers.IO) {
+        val summary = try {
+            api.repository(owner, repo)
+        } catch (e: ApiException) {
+            throw ImportException(e.message ?: "仓库不可用")
+        }
+        val releases = try {
+            api.releases(owner, repo)
+        } catch (e: ApiException) {
+            throw ImportException(e.message ?: "无法读取版本")
+        }.filter { !it.draft }
+
+        for (release in releases.sortedByDescending { it.publishedAt ?: 0L }) {
+            val asset = AssetPicker.pick(release.assets, deviceAbis) ?: continue
+            return@withContext ImportCandidate(
+                summary = summary,
+                tag = release.tag,
+                publishedAt = release.publishedAt,
+                asset = asset,
+                pin = AssetIdentity.makePin(asset, release.tag),
+            )
+        }
+        throw ImportException("该仓库的 Release 中没有可用的 APK")
+    }
+
+    /**
+     * Search GitHub for repositories matching an app name. Only one API call per app: the
+     * candidates are never verified for downloadable assets here, that happens later when the
+     * user confirms, so a batch import stays inside the anonymous rate limit.
+     */
+    suspend fun autoMatch(label: String, packageName: String): List<RepoSummary> =
+        withContext(Dispatchers.IO) {
+            val keyword = searchKeyword(label, packageName)
+            if (keyword.isEmpty()) return@withContext emptyList()
+            try {
+                rank(api.searchRepositories(keyword), label)
+            } catch (e: ApiException) {
+                throw ImportException(e.message ?: "检索失败")
+            }
+        }
+
+    /** Free-form search used by the "link a repository later" dialog. */
+    suspend fun search(keyword: String): List<RepoSummary> = withContext(Dispatchers.IO) {
+        val cleaned = searchKeyword(keyword, keyword)
+        if (cleaned.isEmpty()) return@withContext emptyList()
+        try {
+            rank(api.searchRepositories(cleaned), keyword)
+        } catch (e: ApiException) {
+            throw ImportException(e.message ?: "检索失败")
+        }
+    }
+
+    private fun searchKeyword(label: String, packageName: String): String {
+        val keyword = label.trim()
+            .replace(Regex("""["\\]"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+            .take(48)
+        if (keyword.isNotEmpty()) return "$keyword in:name,description"
+        val tail = packageName.substringAfterLast('.').trim()
+        return if (tail.isEmpty()) "" else "$tail in:name"
+    }
+
+    private fun rank(repositories: List<RepoSummary>, label: String): List<RepoSummary> {
+        val needle = label.trim().lowercase()
+        return repositories
+            .sortedWith(
+                compareByDescending<RepoSummary> { it.name.lowercase() == needle }
+                    .thenByDescending { it.name.lowercase().contains(needle) }
+                    .thenByDescending { it.language in listOf("Kotlin", "Java") }
+                    .thenByDescending { it.stars },
+            )
+            .take(MAX_CANDIDATES)
+    }
+
+    fun installed(packageName: String): dev.catstore.domain.InstalledAppInfo? = inspector.installed(packageName)
+
+    private fun sanitize(raw: TrackedApp): TrackedApp? {
+        if (!packagePattern.matches(raw.packageName)) return null
+        val owner = raw.owner.trim()
+        val repo = raw.repo.trim()
+        // Entries imported without a repository are valid and simply wait to be linked later;
+        // a half-filled pair is not.
+        val linked = owner.isNotEmpty() || repo.isNotEmpty()
+        if (linked && RepoRef.parse("$owner/$repo") == null) return null
+        if (raw.displayName.isBlank()) return null
+        val pin = raw.pin?.let { pin ->
+            if (pin.assetName.isBlank() || !assetPattern.matches(pin.assetName)) return null
+            pin.copy(stableKey = AssetIdentity.stableKey(pin.assetName))
+        }
+        return raw.copy(
+            owner = owner,
+            repo = repo,
+            displayName = raw.displayName.trim(),
+            pin = pin,
+            updateAvailable = false,
+            pinMissing = false,
+            lastError = null,
+        )
+    }
+
+    private fun readLimited(uri: Uri, maxBytes: Int): ByteArray? {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > maxBytes) throw ImportException("清单文件过大")
+                output.write(buffer, 0, read)
+            }
+            return output.toByteArray()
+        }
+        return null
+    }
+
+    private companion object {
+        const val MAX_IMPORT_BYTES = 4 * 1024 * 1024
+        const val MAX_APK_BYTES = 300L * 1024L * 1024L
+        const val MAX_CANDIDATES = 4
+    }
+}

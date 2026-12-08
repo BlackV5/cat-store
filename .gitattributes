@@ -1,0 +1,15 @@
+# 统一换行，避免 Windows 提交后 Linux CI 报 bad interpreter
+* text=auto eol=lf
+
+*.bat text eol=crlf
+*.cmd text eol=crlf
+gradlew text eol=lf
+*.sh text eol=lf
+
+# 二进制文件不做换行转换
+*.jar binary
+*.bin binary
+*.apk binary
+*.png binary
+*.webp binary
+*.keystore binary

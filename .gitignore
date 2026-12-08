@@ -1,0 +1,28 @@
+# Gradle / 构建产物
+.gradle/
+build/
+app/build/
+.kotlin/
+captures/
+out/
+*.hprof
+
+# 本地环境
+local.properties
+.idea/
+*.iml
+.DS_Store
+
+# 签名私钥与密码：用 CI Secrets 或离线备份，不进仓库
+keystore/
+keystore.properties
+
+# 发布产物与临时日志
+dist/
+*.log
+
+# 参考用第三方工程，不作为本仓库内容
+komi-store-1.9.4/
+
+# 本地工具数据
+.workbuddy/
