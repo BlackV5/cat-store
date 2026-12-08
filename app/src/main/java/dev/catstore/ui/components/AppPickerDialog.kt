@@ -16,14 +16,18 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,15 +37,20 @@ import dev.catstore.ui.StoreUiState
 import dev.catstore.ui.StoreViewModel
 
 /**
- * Full selection dialog for installed apps. The import screen itself only shows what was picked,
- * so the list can stay short no matter how many apps the device has.
+ * 全屏选择已安装应用。已经入库的条目直接标「已在库」，并可一键只看未导入的，
+ * 这样重复导入不会混在同一串列表里。
  */
 @Composable
 fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
     val importState = state.importState
     if (!importState.pickerOpen) return
 
-    val visible = importState.visibleInstalled()
+    var onlyNew by remember { mutableStateOf(false) }
+    val libraryPackages = remember(state.library) { state.library.map { it.packageName }.toSet() }
+    val keyword = importState.visibleInstalled()
+    val visible = if (onlyNew) keyword.filterNot { it.packageName in libraryPackages } else keyword
+    val visiblePackages = visible.map { it.packageName }
+    val allVisibleSelected = visiblePackages.isNotEmpty() && visiblePackages.all { it in importState.pickerDraft }
 
     Dialog(onDismissRequest = viewModel::closeAppPicker) {
         Surface(
@@ -90,12 +99,28 @@ fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                     modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = viewModel::selectAllVisiblePicker) {
-                        Text("全选 / 取消当前列表")
-                    }
+                    FilterChip(
+                        selected = onlyNew,
+                        onClick = { onlyNew = !onlyNew },
+                        label = { Text("仅看未导入") },
+                    )
                     Box(modifier = Modifier.weight(1f))
                     if (importState.installedLoading) {
                         CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                    } else {
+                        CatTextButton(
+                            text = if (allVisibleSelected) "取消全选" else "全选",
+                            onClick = {
+                                val base = importState.pickerDraft
+                                val next = if (allVisibleSelected) {
+                                    base - visiblePackages.toSet()
+                                } else {
+                                    base + visiblePackages
+                                }
+                                viewModel.setPickerDraft(next)
+                            },
+                            enabled = visiblePackages.isNotEmpty(),
+                        )
                     }
                 }
 
@@ -109,6 +134,7 @@ fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                 } else {
                     LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
                         items(items = visible, key = { it.packageName }) { app ->
+                            val inLibrary = app.packageName in libraryPackages
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -136,6 +162,13 @@ fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
+                                if (inLibrary) {
+                                    StatusPill(
+                                        text = "已在库",
+                                        container = MaterialTheme.colorScheme.surfaceVariant,
+                                        content = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }
@@ -146,10 +179,13 @@ fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = viewModel::closeAppPicker) { Text("取消") }
-                    TextButton(onClick = viewModel::confirmAppPicker) {
-                        Text("确定（${importState.pickerDraft.size}）")
-                    }
+                    CatTextButton(text = "取消", onClick = viewModel::closeAppPicker)
+                    CatPrimaryButton(
+                        text = "确定（${importState.pickerDraft.size}）",
+                        onClick = viewModel::confirmAppPicker,
+                        modifier = Modifier.padding(start = 8.dp),
+                        enabled = importState.pickerDraft.isNotEmpty(),
+                    )
                 }
             }
         }

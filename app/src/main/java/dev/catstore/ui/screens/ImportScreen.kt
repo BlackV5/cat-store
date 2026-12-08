@@ -3,7 +3,6 @@ package dev.catstore.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,26 +14,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,10 +40,19 @@ import dev.catstore.domain.InstalledAppInfo
 import dev.catstore.domain.TrackedApp
 import dev.catstore.ui.StoreUiState
 import dev.catstore.ui.StoreViewModel
+import dev.catstore.ui.components.CatBanner
+import dev.catstore.ui.components.CatBannerTone
 import dev.catstore.ui.components.CatCard
+import dev.catstore.ui.components.CatOverlayHeader
+import dev.catstore.ui.components.CatPrimaryButton
+import dev.catstore.ui.components.CatSecondaryButton
+import dev.catstore.ui.components.CatTextButton
 import dev.catstore.ui.components.StatusPill
-import dev.catstore.ui.components.shortDigest
 
+/**
+ * 导入只有两步：选应用（选完自动检索）→ 勾选要入库的条目并导入。
+ * 已入库与未入库用状态标签区分，已入库的默认不勾选。
+ */
 @Composable
 fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
     BackHandler { viewModel.closeOverlay() }
@@ -67,7 +67,9 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
 
     val chosen = importState.chosenApps
     val pending = state.pendingLinks
-    val chosenCount = chosen.size
+    val matched = importState.matches
+    val alreadyInLibrary = remember(state.library) { state.library.map { it.packageName }.toSet() }
+    val pickCount = importState.selectedMatches.size
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -75,69 +77,71 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = viewModel::closeOverlay) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回")
-                }
-                Column {
-                    Text(
-                        text = "导入应用",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Text(
-                        text = "选择应用，之后统一补仓库",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            CatOverlayHeader(
+                title = "导入应用",
+                subtitle = "选择已安装应用，自动匹配 GitHub 仓库",
+                onBack = viewModel::closeOverlay,
+            )
         }
 
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                StepHeader(number = "1", title = "选择应用")
-                Box(modifier = Modifier.weight(1f))
-                TextButton(onClick = viewModel::openAppPicker) {
-                    Text(if (chosenCount == 0) "选择" else "重新选择")
-                }
-            }
-        }
-
-        item {
-            CatCard {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    if (chosen.isEmpty()) {
+        if (chosen.isEmpty()) {
+            item {
+                CatCard {
+                    Column(modifier = Modifier.padding(16.dp)) {
                         Text(
-                            text = "还没有选择应用。点「选择」从已安装应用里勾选，可以一次选多个。",
+                            text = "还没有选择应用",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "从已安装应用里勾选，可以一次选多个。",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp),
                         )
-                        OutlinedButton(
+                        CatPrimaryButton(
+                            text = "选择应用",
                             onClick = viewModel::openAppPicker,
-                            modifier = Modifier.padding(top = 10.dp),
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Text("选择应用", modifier = Modifier.padding(start = 6.dp))
-                        }
-                    } else {
-                        Text(
-                            text = "已选择 $chosenCount 个应用",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            icon = Icons.Rounded.Add,
+                            modifier = Modifier.padding(top = 12.dp),
+                            loading = importState.installedLoading,
                         )
-                        chosen.take(8).forEach { app ->
-                            ChosenAppRow(app = app, onRemove = { viewModel.removeSelected(app.packageName) })
-                        }
-                        if (chosen.size > 8) {
+                    }
+                }
+            }
+        } else {
+            item {
+                CatCard {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = "另有 ${chosen.size - 8} 个已隐藏",
+                                text = "已选 ${chosen.size} 个应用",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            CatTextButton(text = "重新选择", onClick = viewModel::openAppPicker)
+                        }
+                        chosen.take(6).forEach { app ->
+                            ChosenAppRow(
+                                app = app,
+                                inLibrary = app.packageName in alreadyInLibrary,
+                                onRemove = { viewModel.removeSelected(app.packageName) },
+                            )
+                        }
+                        if (chosen.size > 6) {
+                            Text(
+                                text = "另有 ${chosen.size - 6} 个",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                        if (!importState.matching && matched.isEmpty()) {
+                            CatSecondaryButton(
+                                text = "重新匹配",
+                                onClick = viewModel::startAutoMatch,
+                                modifier = Modifier.padding(top = 10.dp),
                             )
                         }
                     }
@@ -145,87 +149,65 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
             }
         }
 
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(
-                    onClick = viewModel::startAutoMatch,
-                    enabled = chosenCount > 0 && !importState.matching && !importState.importing,
-                ) {
-                    if (importState.matching) {
-                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                        Text(
-                            text = "检索中 ${importState.matchProgress}",
-                            modifier = Modifier.padding(start = 6.dp),
-                        )
-                    } else {
-                        Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text("按名称检索（$chosenCount）", modifier = Modifier.padding(start = 6.dp))
-                    }
-                }
-                if (chosenCount > 0) {
-                    TextButton(onClick = viewModel::clearImportSelection) { Text("清空") }
-                }
-            }
+        if (importState.matching) {
+            item { CatBanner(text = "正在匹配 GitHub 仓库 ${importState.matchProgress}") }
         }
 
-        val error = importState.error
-        if (error != null) {
-            item { ErrorSurface(message = error) }
+        val importError = importState.error
+        if (importError != null) {
+            item { CatBanner(text = importError, tone = CatBannerTone.Error) }
         }
 
-        if (importState.matches.isNotEmpty()) {
+        if (matched.isNotEmpty()) {
             item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    StepHeader(number = "2", title = "确认匹配")
-                    Box(modifier = Modifier.weight(1f))
-                    if (importState.importing) {
-                        Text(
-                            text = "导入中 ${importState.importProgress}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        TextButton(
-                            onClick = viewModel::confirmImport,
-                            enabled = importState.selectedMatches.isNotEmpty(),
-                        ) {
-                            Text("导入所选（${importState.selectedMatches.size}）")
-                        }
-                    }
-                }
+                Text(
+                    text = "匹配结果",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
             }
 
-            items(items = importState.matches, key = { it.packageName }) { match ->
+            items(items = matched, key = { it.packageName }) { item ->
                 MatchRow(
-                    item = match,
-                    checked = match.packageName in importState.selectedMatches,
-                    onToggle = { viewModel.toggleMatch(match.packageName) },
-                    onChoose = { index -> viewModel.setMatchCandidate(match.packageName, index) },
+                    item = item,
+                    checked = item.packageName in importState.selectedMatches,
+                    inLibrary = item.packageName in alreadyInLibrary,
+                    onToggle = { viewModel.toggleMatch(item.packageName) },
+                    onChoose = { index -> viewModel.setMatchCandidate(item.packageName, index) },
                 )
             }
 
             item {
-                Text(
-                    text = "「不关联仓库」的条目会先入库，可以在这里或应用库里逐个补上。",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
-        item { SectionLabel("待关联仓库（${pending.size}）") }
-
-        if (pending.isEmpty()) {
-            item {
-                Text(
-                    text = "所有条目都已关联仓库。",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        } else {
-            items(items = pending, key = { it.packageName }) { app ->
-                PendingLinkRow(app = app, onLink = { viewModel.openLink(app.packageName) })
+                CatCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "待导入 $pickCount 个",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = if (importState.importing) {
+                                    "正在导入 ${importState.importProgress}"
+                                } else {
+                                    "已入库的条目默认跳过"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        CatPrimaryButton(
+                            text = "导入",
+                            onClick = viewModel::confirmImport,
+                            enabled = pickCount > 0,
+                            loading = importState.importing,
+                        )
+                    }
+                }
             }
         }
 
@@ -235,7 +217,7 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
                 CatCard {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
-                            text = "导入结果",
+                            text = "导入完成",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -245,31 +227,54 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 4.dp),
                         )
-                        report.details.take(6).forEach { line ->
+                        report.details.take(5).forEach { line ->
                             Text(
                                 text = "· $line",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Row {
-                            TextButton(onClick = viewModel::dismissImportReport) { Text("关闭") }
-                            if (pending.isNotEmpty()) {
-                                TextButton(onClick = viewModel::closeOverlay) { Text("去应用库") }
-                            }
+                        Row(
+                            modifier = Modifier.padding(top = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CatPrimaryButton(text = "完成", onClick = viewModel::closeOverlay)
+                            CatTextButton(text = "继续导入", onClick = viewModel::dismissImportReport)
                         }
                     }
                 }
             }
         }
 
-        item { SectionLabel("清单导入 / 导出") }
+        if (pending.isNotEmpty()) {
+            item {
+                Text(
+                    text = "待关联仓库 · ${pending.size}",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+            items(items = pending, key = { it.packageName }) { app ->
+                PendingLinkRow(app = app, onLink = { viewModel.openLink(app.packageName) })
+            }
+        }
+
+        item {
+            Text(
+                text = "清单",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
 
         item {
             CatCard {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = "清单包含包名、仓库、锁定的文件名与签名摘要。导出文件使用 .catpack 后缀，内容为 JSON。",
+                        text = "导入或导出 .catpack（JSON），按包名合并，重复条目自动跳过。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -277,20 +282,16 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         modifier = Modifier.padding(top = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        OutlinedButton(onClick = { openManifest.launch(arrayOf("*/*")) }) {
-                            Text("导入清单")
-                        }
-                        OutlinedButton(onClick = { createManifest.launch("catstore-library.catpack") }) {
-                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Text("导出清单", modifier = Modifier.padding(start = 5.dp))
-                        }
+                        CatSecondaryButton(
+                            text = "导入清单",
+                            onClick = { openManifest.launch(arrayOf("*/*")) },
+                        )
+                        CatSecondaryButton(
+                            text = "导出清单",
+                            onClick = { createManifest.launch("catstore-library.catpack") },
+                            icon = Icons.Rounded.Download,
+                        )
                     }
-                    Text(
-                        text = "当前库中有 ${state.library.size} 个应用",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
                 }
             }
         }
@@ -298,62 +299,11 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
 }
 
 @Composable
-private fun StepHeader(number: String, title: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
-            Box(modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)) {
-                Text(
-                    text = number,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onPrimary,
-                )
-            }
-        }
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.padding(start = 8.dp),
-        )
-    }
-}
-
-@Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.onBackground,
-        modifier = Modifier.padding(top = 6.dp),
-    )
-}
-
-@Composable
-private fun ErrorSurface(message: String) {
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.errorContainer,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
-            Icon(
-                imageVector = Icons.Rounded.ErrorOutline,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.size(16.dp),
-            )
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.padding(start = 6.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun ChosenAppRow(app: InstalledAppInfo, onRemove: () -> Unit) {
+private fun ChosenAppRow(
+    app: InstalledAppInfo,
+    inLibrary: Boolean,
+    onRemove: () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -374,8 +324,15 @@ private fun ChosenAppRow(app: InstalledAppInfo, onRemove: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        IconButton(onClick = onRemove) {
-            Icon(Icons.Rounded.Close, contentDescription = "移除", modifier = Modifier.size(17.dp))
+        if (inLibrary) {
+            StatusPill(
+                text = "已在库",
+                container = MaterialTheme.colorScheme.surfaceVariant,
+                content = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
+            Icon(Icons.Rounded.Close, contentDescription = "移除", modifier = Modifier.size(16.dp))
         }
     }
 }
@@ -384,17 +341,17 @@ private fun ChosenAppRow(app: InstalledAppInfo, onRemove: () -> Unit) {
 private fun MatchRow(
     item: AutoMatchItem,
     checked: Boolean,
+    inLibrary: Boolean,
     onToggle: () -> Unit,
     onChoose: (Int) -> Unit,
 ) {
     var menuOpen by remember(item.packageName) { mutableStateOf(false) }
     val chosen = item.chosenRepo
-    val error = item.error
 
     CatCard {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.Checkbox(checked = checked, onCheckedChange = { onToggle() })
+                Checkbox(checked = checked, onCheckedChange = { onToggle() })
                 Column(modifier = Modifier.weight(1f).padding(start = 2.dp)) {
                     Text(
                         text = item.label,
@@ -411,52 +368,63 @@ private fun MatchRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Box {
-                    TextButton(onClick = { menuOpen = true }) {
-                        Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Text(
-                            text = chosen?.fullName ?: "不关联",
-                            modifier = Modifier.padding(start = 4.dp),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        item.candidates.forEachIndexed { index, repo ->
-                            DropdownMenuItem(
-                                text = {
-                                    Column {
-                                        Text(repo.fullName, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(
-                                            text = "${repo.stars}★ · ${repo.language ?: "未知语言"}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                },
-                                onClick = {
-                                    menuOpen = false
-                                    onChoose(index)
-                                },
-                            )
-                        }
+                if (inLibrary) {
+                    StatusPill(
+                        text = "已在库",
+                        container = MaterialTheme.colorScheme.surfaceVariant,
+                        content = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    StatusPill(
+                        text = "新增",
+                        container = MaterialTheme.colorScheme.primaryContainer,
+                        content = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+            }
+
+            Box(modifier = Modifier.padding(start = 42.dp, top = 2.dp)) {
+                CatSecondaryButton(
+                    text = chosen?.fullName ?: "未匹配仓库",
+                    onClick = { menuOpen = true },
+                    icon = Icons.Rounded.Link,
+                    compact = true,
+                )
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    item.candidates.forEachIndexed { index, repo ->
                         DropdownMenuItem(
-                            text = { Text("不关联仓库") },
+                            text = {
+                                Column {
+                                    Text(repo.fullName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        text = "${repo.stars}★ · ${repo.language ?: "未知语言"}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            },
                             onClick = {
                                 menuOpen = false
-                                onChoose(-1)
+                                onChoose(index)
                             },
                         )
                     }
+                    DropdownMenuItem(
+                        text = { Text("不关联仓库") },
+                        onClick = {
+                            menuOpen = false
+                            onChoose(-1)
+                        },
+                    )
                 }
             }
 
             if (item.candidates.isEmpty()) {
                 Text(
-                    text = error ?: "没有找到同名仓库，先入库，稍后手动补仓库",
+                    text = item.error ?: "没有找到同名仓库，先入库，稍后再补",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 42.dp, top = 2.dp),
+                    modifier = Modifier.padding(start = 42.dp, top = 4.dp),
                 )
             }
         }
@@ -465,34 +433,33 @@ private fun MatchRow(
 
 @Composable
 private fun PendingLinkRow(app: TrackedApp, onLink: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = app.displayName,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+    CatCard {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = app.displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = app.packageName,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            CatSecondaryButton(
+                text = "关联",
+                onClick = onLink,
+                icon = Icons.Rounded.Link,
+                compact = true,
             )
-            Text(
-                text = app.packageName,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        StatusPill(
-            text = "待关联",
-            container = MaterialTheme.colorScheme.surfaceVariant,
-            content = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        TextButton(onClick = onLink) {
-            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(15.dp))
-            Text("仓库", modifier = Modifier.padding(start = 2.dp))
         }
     }
 }

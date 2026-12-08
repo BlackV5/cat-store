@@ -519,18 +519,9 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 
-    /** Selects or clears everything currently visible under the picker's filter. */
-    fun selectAllVisiblePicker() {
-        _state.update { current ->
-            val visible = current.importState.visibleInstalled().map { it.packageName }.toSet()
-            val allSelected = visible.isNotEmpty() && visible.all { it in current.importState.pickerDraft }
-            val draft = if (allSelected) {
-                current.importState.pickerDraft - visible
-            } else {
-                current.importState.pickerDraft + visible
-            }
-            current.copy(importState = current.importState.copy(pickerDraft = draft))
-        }
+    /** 整体替换草稿选择，避免逐条切换带来的多次重组。 */
+    fun setPickerDraft(packageNames: Set<String>) {
+        _state.update { it.copy(importState = it.importState.copy(pickerDraft = packageNames)) }
     }
 
     fun confirmAppPicker() {
@@ -546,6 +537,8 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                 ),
             )
         }
+        // 选择即开始检索：去掉“选完再点一次检索”的中间步骤。
+        if (_state.value.importState.selected.isNotEmpty()) startAutoMatch()
     }
 
     fun removeSelected(packageName: String) {
@@ -553,8 +546,9 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             current.copy(
                 importState = current.importState.copy(
                     selected = current.importState.selected - packageName,
-                    matches = emptyList(),
-                    selectedMatches = emptySet(),
+                    // 已有结果只需按新的选择裁剪，不必重新请求一次网络。
+                    matches = current.importState.matches.filterNot { it.packageName == packageName },
+                    selectedMatches = current.importState.selectedMatches - packageName,
                 ),
             )
         }
@@ -593,6 +587,8 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                 )
             }
             val collected = mutableListOf<AutoMatchItem>()
+            // 已在库中的应用默认不勾选，避免“再导一次”的重复劳动；需要时可手动勾上。
+            val libraryPackages = graph.library.apps.value.map { it.packageName }.toSet()
             targets.forEachIndexed { index, app ->
                 _state.update {
                     it.copy(importState = it.importState.copy(matchProgress = "${index + 1}/${targets.size}"))
@@ -632,10 +628,11 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                 }
                 collected += item
                 _state.update {
+                    val picked = it.importState.selectedMatches
                     it.copy(
                         importState = it.importState.copy(
                             matches = collected.toList(),
-                            selectedMatches = it.importState.selectedMatches + item.packageName,
+                            selectedMatches = if (app.packageName in libraryPackages) picked else picked + item.packageName,
                         ),
                     )
                 }
