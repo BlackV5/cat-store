@@ -28,11 +28,11 @@ val appVersionCode = versionProps.getProperty("versionCode")?.toIntOrNull() ?: 1
 val appVersionName = versionProps.getProperty("versionName")?.trim().orEmpty().ifEmpty { "1.0.0" }
 
 android {
-    namespace = "dev.catstore"
+    namespace = "com.blackv5.catstore"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "dev.catstore"
+        applicationId = "com.blackv5.catstore"
         minSdk = 26
         targetSdk = 35
         versionCode = appVersionCode

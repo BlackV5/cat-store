@@ -9,11 +9,11 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
--keep,includedescriptorclasses class dev.catstore.**$$serializer { *; }
--keepclassmembers class dev.catstore.** {
+-keep,includedescriptorclasses class com.blackv5.catstore.**$$serializer { *; }
+-keepclassmembers class com.blackv5.catstore.** {
     *** Companion;
 }
--keepclasseswithmembers class dev.catstore.** {
+-keepclasseswithmembers class com.blackv5.catstore.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
 
