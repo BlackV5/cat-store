@@ -6,7 +6,7 @@ package dev.catstore
  * and for the project link, and `.github/workflows/release.yml` publishes releases there.
  */
 object CatStoreInfo {
-    const val REPO_OWNER = "catstore"
+    const val REPO_OWNER = "BlackV5"
     const val REPO_NAME = "cat-store"
     const val PROJECT_URL = "https://github.com/$REPO_OWNER/$REPO_NAME"
     const val REPO_LABEL = "$REPO_OWNER/$REPO_NAME"

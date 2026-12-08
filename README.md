@@ -42,7 +42,7 @@ git tag v1.0.1 && git push origin main --tags
 
 需要 4 个 Secrets：`KEYSTORE_BASE64`（`base64 -w0 keystore/catstore-release.bin`）、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`，缺任意一个都会直接失败。
 
-发布前改 `app/src/main/java/dev/catstore/CatStoreInfo.kt` 的 `REPO_OWNER` / `REPO_NAME`，关于页的更新检查与项目链接都取自这里。
+发布目标由 `app/src/main/java/dev/catstore/CatStoreInfo.kt` 的 `REPO_OWNER` / `REPO_NAME` 决定（当前为 `BlackV5/cat-store`），关于页的更新检查与项目链接都取自这里。
 
 ## 关键实现
 
