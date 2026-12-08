@@ -45,7 +45,7 @@ Release 的说明由 `git log <上个 tag>..<本 tag>` 的提交标题生成（�
 
 需要 4 个 Secrets：`KEYSTORE_BASE64`（`base64 -w0 keystore/catstore-release.bin`）、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`，缺任意一个都会直接失败。
 
-发布目标由 `app/src/main/java/dev/catstore/CatStoreInfo.kt` 的 `REPO_OWNER` / `REPO_NAME` 决定（当前为 `BlackV5/cat-store`），关于页的更新检查与项目链接都取自这里。
+发布目标由 `app/src/main/java/com/blackv5/catstore/CatStoreInfo.kt` 的 `REPO_OWNER` / `REPO_NAME` 决定（当前为 `BlackV5/cat-store`），关于页的更新检查与项目链接都取自这里。
 
 ## 关键实现
 
@@ -62,11 +62,15 @@ catstore-1.4.2-arm64-v8a.apk  ->  catstore-#.#.#-arm64-v8a.apk
 catstore-1.5.0-arm64-v8a.apk  ->  catstore-#.#.#-arm64-v8a.apk   （匹配）
 ```
 
-`UpdateResolver` 从新到旧遍历 Release，只接受含**同一指纹** asset 的版本，命中后只下载该文件；新版本没有这个文件时返回 `PinMissing` 并提示，**不会**自动换文件。同 tag 重传用 SHA-256 digest 判定，版本号不可比较时（如日期 tag）退化为发布时间比较。
+`UpdateResolver` 按**版本号从高到低**遍历 Release（发布时间只用于同版本排序），只接受含**同一指纹** asset 的版本，命中后只下载该文件；新版本没有这个文件时返回 `PinMissing` 并提示，**不会**自动换文件。
+
+「是否是新版本」同时参考 GitHub tag、asset 文件名里的版本号和系统里实际安装的版本：日期 tag、`release-` 前缀、以及在别处升级过的应用都能正确判定。相同版本只有 SHA-256 变化才重新下载；系统真正报出目标 versionCode 之后才把「已是最新」写进库，否则保留旧记录等下一次检查。
 
 ### 镜像
 
-下载支持两种模板：`https://ghfast.top/{url}`、`https://ghproxy.com/https://github.com/{owner}/{repo}/releases/download/{tag}/{asset}`。内置五个前缀镜像（GHFast、GH-Proxy、HiWiki、GitMirror、LLKK）默认关闭，其余用「自定义镜像」添加；按顺序尝试已启用镜像，全部失败后回退直连。只接受 `https://`，明文流量已在 manifest 关闭。
+内置四个前缀镜像（GHFast、GH-Proxy、GH-Proxy.org、GHProxy.net），默认全部关闭，其余用「自定义镜像」添加。它们是逐个用真实 Release 资源发起范围请求验证过后留下的；已停止解析或不再代理下载的 HiWiki、GitMirror、LLKK、moeyy 等预设已删除，升级时会自动从配置里清掉。
+
+按顺序尝试已启用镜像，全部失败后回退直连。只接受 `https://`，明文流量已在 manifest 关闭。
 
 镜像可单独开启「代理 GitHub API」：搜索、Release 等数据请求也先走该镜像，失败同样回退直连。只有 `{url}` 形式能包住 `api.github.com` 的完整地址，所以这种开关对路径模板无效（保存时会提示）。
 
@@ -97,7 +101,7 @@ catstore-1.5.0-arm64-v8a.apk  ->  catstore-#.#.#-arm64-v8a.apk   （匹配）
 ## 目录
 
 ```text
-app/src/main/java/dev/catstore/
+app/src/main/java/com/blackv5/catstore/
   domain/   指纹、版本比较、更新解析、模型
   data/     GitHub API、镜像、下载、APK 检查、安装、导入导出、持久化
   ui/       Compose 界面、主题、单一 ViewModel
@@ -122,7 +126,7 @@ tools/      生成 keystore、改版本号、收集产物
 - 自动匹配每个应用消耗 1 次搜索，确认时每个仓库再消耗 1~2 次，建议分批导入。
 - 仅支持公开仓库与 `.apk`；`.apks`、`.xapk`、`.aab` 不支持。
 - 更新要求签名一致；原应用来自 Play 或其他渠道时会被阻止，需卸载重装。
-- `applicationId` 固定为 `dev.catstore`，改动等同于换应用，旧版无法升级。
+- `applicationId` 为 `com.blackv5.catstore`（1.0.4 起从 `dev.catstore` 迁来）。包名与签名共同决定能否覆盖升级，因此 1.0.3 及更早的安装包无法直接升级到 1.0.4，需要卸载旧包后重装一次；此后的版本恢复正常覆盖升级。
 - 镜像由第三方提供，可用性与隐私策略不受本项目控制。
 - 不做静默安装，需授予「安装未知应用」并走系统确认；关于页只提示新版本，不自动安装。
 - UI 未使用 Miuix / haze（版本与 API 变动快，无法本地验证），`ui/theme` 已隔离，可按需替换。
@@ -136,7 +140,9 @@ tools/      生成 keystore、改版本号、收集产物
 - 导入：弹窗可过滤、全选、逐个移除，已在库的条目置灰不可选；确认后导入页只显示已选条目；自动匹配能改选候选；「待关联」补仓库后卡片变为可安装。
 - 长按应用库卡片、匹配结果或「待关联」条目可删除，应用库与待关联删除前弹出确认。
 - Cat Store 自身也能在导入列表里被选中并加入应用库。
-- 卡片上点「选择文件」能列出多个 Release 的 APK，选中哪个就锁哪个；点「解锁」恢复跟随最新 Release。
+- 卡片上点锁定栏能列出多个 Release 的 APK，选中哪个就锁哪个；点「解锁」立即重新解析最新 Release 并刷新版本状态。
+- 有更新时点「更新」下载的是新版本 asset，安装完成后卡片版本号与 Release 一致；同版本重复点更新会直接提示「已是最新版本」而不重复下载。
+- 主页面按「可更新 / 已安装 / 待关联」分区，概览卡显示三类数量并提供「检查更新」「导入应用」两个入口。
 - 导出清单 → 重装 → 导入可恢复，重复项跳过，坏 JSON 不崩溃。
 - 同一 keystore 先装 debug 再装 release 可覆盖升级。
 - 安装后 `filesDir/payloads` 中只有 `.bin`，没有 `.apk`。
