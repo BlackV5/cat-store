@@ -172,7 +172,9 @@ jobs:
           {
             echo "### 变更内容"
             echo
-            git log "$RANGE" --no-merges --pretty=format:"- %s" | head -40 || true
+            git log "$RANGE" --no-merges --reverse --pretty=format:"- %s" \
+              | grep -v '^- release:' \
+              | head -40 || true
             echo
             echo
             echo "### 下载"
