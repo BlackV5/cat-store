@@ -19,19 +19,16 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +45,9 @@ import dev.catstore.domain.MirrorSetting
 import dev.catstore.ui.StoreUiState
 import dev.catstore.ui.StoreViewModel
 import dev.catstore.ui.components.CatCard
+import dev.catstore.ui.components.CatPrimaryButton
+import dev.catstore.ui.components.CatSecondaryButton
+import dev.catstore.ui.components.CatTextButton
 import dev.catstore.ui.components.CatTopBar
 import dev.catstore.ui.components.SectionTitle
 import dev.catstore.ui.components.shortDigest
@@ -95,8 +95,7 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
             CatCard {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = "下载 Release 文件时按顺序尝试已启用的镜像，失败后自动回退直连。" +
-                            "打开「代理 GitHub API」的镜像也会用于搜索、Release 等数据请求，同样失败即回退直连。",
+                        text = "下载时按顺序尝试已启用的镜像，全部失败后回退直连。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -156,13 +155,12 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         }
                     }
 
-                    OutlinedButton(
+                    CatSecondaryButton(
+                        text = "添加镜像",
                         onClick = { addDialog = true },
+                        icon = Icons.Rounded.Add,
                         modifier = Modifier.padding(top = 14.dp),
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text("添加镜像", modifier = Modifier.padding(start = 6.dp))
-                    }
+                    )
                 }
             }
         }
@@ -188,7 +186,8 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                                 },
                             )
                         }
-                        TextButton(
+                        CatSecondaryButton(
+                            text = if (state.installPermission) "刷新状态" else "去授权",
                             onClick = {
                                 if (state.installPermission) {
                                     viewModel.onResume()
@@ -196,9 +195,8 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                                     viewModel.openInstallPermissionSettings()
                                 }
                             },
-                        ) {
-                            Text(if (state.installPermission) "刷新状态" else "去授权")
-                        }
+                            compact = true,
+                        )
                     }
 
                     HorizontalDivider(
@@ -219,7 +217,7 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         modifier = Modifier.padding(top = 4.dp),
                     )
                     Text(
-                        text = "Cat Store 的 debug 与 release 构建共用同一 keystore。更换签名会导致所有已安装用户无法覆盖升级。",
+                        text = "更换签名会导致所有已安装用户无法覆盖升级。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 10.dp),
@@ -233,16 +231,15 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
             CatCard {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = "导入清单会合并到现有库，重复包名会跳过；导入 APK 或已安装应用时可选择关联的仓库。",
+                        text = "清单按包名合并，重复条目自动跳过。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Button(
+                    CatPrimaryButton(
+                        text = "导入 / 导出",
                         onClick = viewModel::openImport,
                         modifier = Modifier.padding(top = 12.dp),
-                    ) {
-                        Text("导入 / 导出")
-                    }
+                    )
                 }
             }
         }
@@ -250,32 +247,27 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
         item { SectionTitle("关于") }
         item {
             CatCard {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Cat Store ${BuildConfig.VERSION_NAME}",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = "版本检查、第三方库与开源许可",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        OutlinedButton(onClick = viewModel::openAbout) {
-                            Text("查看")
-                        }
-                    }
-                    if (state.pendingLinks.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "${state.pendingLinks.size} 个应用还没有关联仓库，关联后才能检查更新。",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(top = 10.dp),
+                            text = "Cat Store ${BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "版本检查与开源许可",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    CatSecondaryButton(
+                        text = "查看",
+                        onClick = viewModel::openAbout,
+                        compact = true,
+                    )
                 }
             }
         }
@@ -491,7 +483,8 @@ private fun MirrorDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            CatPrimaryButton(
+                text = "保存",
                 onClick = {
                     val message = if (apiEnabled) {
                         MirrorResolver.validateApiTemplate(template)
@@ -504,14 +497,10 @@ private fun MirrorDialog(
                         onSave(initial?.id, name, template, apiEnabled)
                     }
                 },
-            ) {
-                Text("保存")
-            }
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("取消")
-            }
+            CatTextButton(text = "取消", onClick = onDismiss)
         },
     )
 }

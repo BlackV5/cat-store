@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,10 +14,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -278,6 +292,238 @@ fun EmptyState(
         )
         if (action != null) {
             Box(modifier = Modifier.padding(top = 16.dp)) { action() }
+        }
+    }
+}
+
+/**
+ * 统一按钮体系：全应用只有三档，尺寸与圆角固定，避免同一操作在不同页面换一种样子。
+ *
+ * - [CatPrimaryButton]：每屏最多一个主操作（安装、更新、导入、保存）。
+ * - [CatSecondaryButton]：并列或次一级操作（打开、关联、选择文件、重试）。
+ * - [CatTextButton]：仅用于对话框取消、展开说明、横幅内联操作与危险操作。
+ * - 纯图标操作统一用 [CatSecondaryIconButton] / [CatPrimaryIconButton]。
+ */
+val CatButtonHeight: Dp = 40.dp
+val CatButtonHeightCompact: Dp = 34.dp
+
+@Composable
+fun CatPrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    loading: Boolean = false,
+    compact: Boolean = false,
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.height(if (compact) CatButtonHeightCompact else CatButtonHeight),
+        enabled = enabled && !loading,
+        shape = MaterialTheme.shapes.small,
+        contentPadding = PaddingValues(horizontal = if (compact) 12.dp else 18.dp),
+    ) {
+        CatButtonLabel(text = text, icon = icon, loading = loading)
+    }
+}
+
+@Composable
+fun CatSecondaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    compact: Boolean = false,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.height(if (compact) CatButtonHeightCompact else CatButtonHeight),
+        enabled = enabled,
+        shape = MaterialTheme.shapes.small,
+        contentPadding = PaddingValues(horizontal = if (compact) 12.dp else 16.dp),
+    ) {
+        CatButtonLabel(text = text, icon = icon, loading = false)
+    }
+}
+
+@Composable
+fun CatTextButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    color: Color = MaterialTheme.colorScheme.primary,
+) {
+    TextButton(
+        onClick = onClick,
+        modifier = modifier.height(CatButtonHeightCompact),
+        enabled = enabled,
+        shape = MaterialTheme.shapes.small,
+        contentPadding = PaddingValues(horizontal = 10.dp),
+        colors = ButtonDefaults.textButtonColors(contentColor = color),
+    ) {
+        CatButtonLabel(text = text, icon = icon, loading = false)
+    }
+}
+
+@Composable
+fun CatSecondaryIconButton(
+    icon: ImageVector,
+    contentDescription: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    OutlinedIconButton(
+        onClick = onClick,
+        modifier = modifier.size(CatButtonHeightCompact),
+        enabled = enabled,
+    ) {
+        androidx.compose.material3.Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+@Composable
+fun CatPrimaryIconButton(
+    icon: ImageVector,
+    contentDescription: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    FilledIconButton(
+        onClick = onClick,
+        modifier = modifier.size(CatButtonHeight),
+        enabled = enabled,
+        shape = MaterialTheme.shapes.small,
+    ) {
+        androidx.compose.material3.Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(19.dp),
+        )
+    }
+}
+
+@Composable
+private fun CatButtonLabel(text: String, icon: ImageVector?, loading: Boolean) {
+    if (loading) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(14.dp),
+            strokeWidth = 2.dp,
+            color = LocalContentColor.current,
+        )
+    } else if (icon != null) {
+        androidx.compose.material3.Icon(
+            imageVector = icon,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+        )
+    }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = if (loading || icon != null) Modifier.padding(start = 6.dp) else Modifier,
+    )
+}
+
+enum class CatBannerTone { Info, Warning, Error }
+
+/** 全应用统一的提示条：一段说明 + 可选的内联操作，不再各页各写一种 Surface。 */
+@Composable
+fun CatBanner(
+    text: String,
+    modifier: Modifier = Modifier,
+    tone: CatBannerTone = CatBannerTone.Info,
+    actionText: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    val container = when (tone) {
+        CatBannerTone.Info -> MaterialTheme.colorScheme.secondaryContainer
+        CatBannerTone.Warning -> MaterialTheme.colorScheme.tertiaryContainer
+        CatBannerTone.Error -> MaterialTheme.colorScheme.errorContainer
+    }
+    val content = when (tone) {
+        CatBannerTone.Info -> MaterialTheme.colorScheme.onSecondaryContainer
+        CatBannerTone.Warning -> MaterialTheme.colorScheme.onTertiaryContainer
+        CatBannerTone.Error -> MaterialTheme.colorScheme.onErrorContainer
+    }
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = container,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.compose.material3.Icon(
+                imageVector = if (tone == CatBannerTone.Error) Icons.Rounded.ErrorOutline else Icons.Rounded.Info,
+                contentDescription = null,
+                tint = content,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = content,
+                modifier = Modifier.weight(1f).padding(start = 8.dp),
+            )
+            if (!actionText.isNullOrEmpty() && onAction != null) {
+                CatTextButton(text = actionText, onClick = onAction, color = content)
+            }
+        }
+    }
+}
+
+/** 二级页面（详情、导入、关于）统一的返回栏，标题字号与主页面一致。 */
+@Composable
+fun CatOverlayHeader(
+    title: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onBack) {
+            androidx.compose.material3.Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = "返回",
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

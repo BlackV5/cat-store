@@ -21,15 +21,12 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -42,7 +39,10 @@ import dev.catstore.domain.RepoSummary
 import dev.catstore.ui.StoreUiState
 import dev.catstore.ui.StoreViewModel
 import dev.catstore.ui.components.CatAvatar
+import dev.catstore.ui.components.CatBanner
+import dev.catstore.ui.components.CatBannerTone
 import dev.catstore.ui.components.CatCard
+import dev.catstore.ui.components.CatPrimaryIconButton
 import dev.catstore.ui.components.CatTopBar
 import dev.catstore.ui.components.EmptyState
 
@@ -106,15 +106,15 @@ fun DiscoverScreen(state: StoreUiState, viewModel: StoreViewModel) {
                     ),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                FilledIconButton(
+                CatPrimaryIconButton(
+                    icon = Icons.Rounded.Search,
+                    contentDescription = "搜索",
                     onClick = {
                         focusManager.clearFocus()
                         viewModel.search()
                     },
                     enabled = !state.searching,
-                ) {
-                    Icon(Icons.Rounded.Search, contentDescription = "搜索")
-                }
+                )
             }
         }
 
@@ -147,24 +147,12 @@ fun DiscoverScreen(state: StoreUiState, viewModel: StoreViewModel) {
         if (state.searchError != null && !state.searching) {
             val searchError = state.searchError
             item {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = searchError,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = viewModel::search) { Text("重试") }
-                    }
-                }
+                CatBanner(
+                    text = searchError,
+                    tone = CatBannerTone.Error,
+                    actionText = "重试",
+                    onAction = viewModel::search,
+                )
             }
         }
 
@@ -180,15 +168,6 @@ fun DiscoverScreen(state: StoreUiState, viewModel: StoreViewModel) {
 
         items(items = state.searchResults, key = { it.fullName }) { repo ->
             RepoCard(repo = repo, onClick = { viewModel.openRepo(repo.owner, repo.name) })
-        }
-
-        item {
-            Text(
-                text = "GitHub 匿名接口每小时有请求上限。搜索和检查更新失败时，稍后再试即可。",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
-            )
         }
     }
 }

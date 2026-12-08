@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -22,15 +23,12 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,12 +40,14 @@ import dev.catstore.ui.MainTab
 import dev.catstore.ui.StoreUiState
 import dev.catstore.ui.StoreViewModel
 import dev.catstore.ui.components.CatAvatar
+import dev.catstore.ui.components.CatBanner
 import dev.catstore.ui.components.CatCard
+import dev.catstore.ui.components.CatPrimaryButton
+import dev.catstore.ui.components.CatSecondaryButton
 import dev.catstore.ui.components.CatTopBar
 import dev.catstore.ui.components.EmptyState
 import dev.catstore.ui.components.ProgressBlock
 import dev.catstore.ui.components.StatusPill
-import dev.catstore.ui.components.shortDigest
 
 @Composable
 fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
@@ -78,71 +78,15 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
         }
 
         if (state.checking && state.checkProgress.isNotEmpty()) {
-            item {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                        Text(
-                            text = "正在检查 ${state.checkProgress}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 10.dp),
-                        )
-                    }
-                }
-            }
+            item { CatBanner(text = "正在检查 ${state.checkProgress}") }
         }
 
         if (updates > 0) {
-            item {
-                UpdatesBanner(count = updates, onCheck = { viewModel.checkUpdates() })
-            }
+            item { UpdatesBanner(count = updates) }
         }
 
         if (pending > 0) {
-            item {
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.6f),
-                    modifier = Modifier.fillMaxWidth().clickable(onClick = viewModel::openImport),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Link,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
-                            Text(
-                                text = "$pending 个应用待关联仓库",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                            )
-                            Text(
-                                text = "关联后才能检查更新与安装",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f),
-                            )
-                        }
-                        Text(
-                            text = "去关联",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                        )
-                    }
-                }
-            }
+            item { PendingBanner(count = pending, onClick = viewModel::openImport) }
         }
 
         if (state.libraryLoading) {
@@ -161,9 +105,10 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                     title = "应用库还是空的",
                     body = "在“发现”里搜索 GitHub 仓库，锁定一个 Release 文件，就可以跟踪后续更新。",
                     action = {
-                        Button(onClick = { viewModel.selectTab(MainTab.Discover) }) {
-                            Text("去发现应用")
-                        }
+                        CatPrimaryButton(
+                            text = "去发现应用",
+                            onClick = { viewModel.selectTab(MainTab.Discover) },
+                        )
                     },
                 )
             }
@@ -189,44 +134,66 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                 )
             }
         }
+    }
+}
 
-        item {
+@Composable
+private fun UpdatesBanner(count: Int) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             Text(
-                text = "所有安装包只从 GitHub Release 下载，安装前会校验包名、versionCode 与签名。",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                text = "$count 个应用可以更新",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            Text(
+                text = "只会下载你锁定的那个 Release 文件",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
             )
         }
     }
 }
 
 @Composable
-private fun UpdatesBanner(count: Int, onCheck: () -> Unit) {
+private fun PendingBanner(count: Int, onClick: () -> Unit) {
     Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
-        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Icon(
+                imageVector = Icons.Rounded.Link,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.size(18.dp),
+            )
+            Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
                 Text(
-                    text = "$count 个应用可以更新",
+                    text = "$count 个应用待关联仓库",
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
                 )
                 Text(
-                    text = "只会下载你锁定的那个 Release 文件",
+                    text = "关联后才能检查更新与安装",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f),
                 )
             }
-            TextButton(onClick = onCheck) {
-                Text("重新检查")
-            }
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f),
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }
@@ -260,7 +227,7 @@ private fun LibraryCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = if (app.hasRepo) app.repoFullName else "未关联仓库",
+                        text = if (app.hasRepo) app.repoFullName else app.packageName,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -276,6 +243,7 @@ private fun LibraryCard(
                     }
                 }
 
+                Spacer(modifier = Modifier.width(8.dp))
                 when (download) {
                     is DownloadView.Running, is DownloadView.Installing -> {
                         IconButton(onClick = onCancel) {
@@ -284,18 +252,18 @@ private fun LibraryCard(
                     }
 
                     is DownloadView.Failed -> {
-                        TextButton(onClick = onDismiss) { Text("关闭") }
+                        CatSecondaryButton(text = "重试", onClick = onUpdate, compact = true)
                     }
 
                     else -> {
                         if (!app.hasRepo) {
-                            OutlinedButton(onClick = onLink) { Text("关联仓库") }
+                            CatSecondaryButton(text = "关联仓库", onClick = onLink, compact = true)
                         } else if (app.updateAvailable) {
-                            Button(onClick = onUpdate) { Text("更新") }
+                            CatPrimaryButton(text = "更新", onClick = onUpdate, compact = true)
                         } else if (app.isInstalled) {
-                            OutlinedButton(onClick = onOpen) { Text("打开") }
+                            CatSecondaryButton(text = "打开", onClick = onOpen, compact = true)
                         } else {
-                            Button(onClick = onUpdate) { Text("安装") }
+                            CatPrimaryButton(text = "安装", onClick = onUpdate, compact = true)
                         }
                     }
                 }
@@ -303,10 +271,7 @@ private fun LibraryCard(
 
             if (app.hasRepo) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp)
-                        .clickable(onClick = onPickAsset),
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
@@ -325,17 +290,14 @@ private fun LibraryCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(start = 6.dp),
+                        modifier = Modifier.weight(1f).padding(start = 6.dp, end = 8.dp),
                     )
-                    TextButton(
+                    CatSecondaryButton(
+                        text = if (pin != null) "解锁" else "选择文件",
                         onClick = if (pin != null) onUnlock else onPickAsset,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    ) {
-                        Text(
-                            text = if (pin != null) "解锁" else "选择文件",
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
+                        icon = if (pin != null) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
+                        compact = true,
+                    )
                 }
             }
 
@@ -381,7 +343,12 @@ private fun LibraryCard(
                             color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.weight(1f).padding(start = 6.dp),
                         )
-                        TextButton(onClick = onUpdate) { Text("重试") }
+                        CatSecondaryButton(
+                            text = "关闭",
+                            onClick = onDismiss,
+                            compact = true,
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
                     }
                 }
 
@@ -412,15 +379,6 @@ private fun LibraryCard(
                         modifier = Modifier.padding(start = 6.dp),
                     )
                 }
-            }
-
-            if (pin != null && app.signatureSha256 != null) {
-                Text(
-                    text = "签名 ${shortDigest(app.signatureSha256)} · 更新时必须一致",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
             }
         }
     }

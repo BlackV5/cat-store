@@ -17,18 +17,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +35,9 @@ import dev.catstore.ui.StoreUiState
 import dev.catstore.ui.StoreViewModel
 import dev.catstore.ui.components.CatAvatar
 import dev.catstore.ui.components.CatCard
+import dev.catstore.ui.components.CatOverlayHeader
+import dev.catstore.ui.components.CatPrimaryButton
+import dev.catstore.ui.components.CatSecondaryButton
 import dev.catstore.ui.components.StatusPill
 import dev.catstore.ui.components.formatDate
 
@@ -82,19 +79,10 @@ fun AboutScreen(state: StoreUiState, viewModel: StoreViewModel) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = viewModel::closeOverlay) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回")
-                }
-                Text(
-                    text = "关于",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-            }
+            CatOverlayHeader(
+                title = "关于",
+                onBack = viewModel::closeOverlay,
+            )
         }
 
         item {
@@ -181,22 +169,18 @@ fun AboutScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Button(
+                        CatPrimaryButton(
+                            text = "检查更新",
                             onClick = viewModel::checkSelfUpdate,
                             enabled = update?.checking != true,
-                        ) {
-                            if (update?.checking == true) {
-                                CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                                Text("检查中", modifier = Modifier.padding(start = 6.dp))
-                            } else {
-                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text("检查更新", modifier = Modifier.padding(start = 6.dp))
-                            }
-                        }
+                            loading = update?.checking == true,
+                            icon = Icons.Rounded.Refresh,
+                        )
                         if (!htmlUrl.isNullOrBlank()) {
-                            OutlinedButton(onClick = { openUrl(htmlUrl) }) {
-                                Text("打开发布页")
-                            }
+                            CatSecondaryButton(
+                                text = "打开发布页",
+                                onClick = { openUrl(htmlUrl) },
+                            )
                         }
                     }
                 }
@@ -210,12 +194,6 @@ fun AboutScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         text = "使用的第三方库",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = "点击任意条目可在浏览器中打开项目主页。",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 2.dp),
                     )
                 }
             }
@@ -271,16 +249,18 @@ fun AboutScreen(state: StoreUiState, viewModel: StoreViewModel) {
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        TextButton(onClick = { openUrl(CatStoreInfo.PROJECT_URL) }) {
-                            Text("打开")
-                        }
+                        CatSecondaryButton(
+                            text = "打开",
+                            onClick = { openUrl(CatStoreInfo.PROJECT_URL) },
+                            compact = true,
+                        )
                     }
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 12.dp),
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
                     )
                     Text(
-                        text = "Cat Store 自身也通过 GitHub Release 分发，签名指纹固定写在 signing/fingerprint.txt，每次发布都会校验，保证可覆盖升级。",
+                        text = "自身更新同样通过 GitHub Release 分发，每次发布都会校验签名指纹，保证可覆盖升级。",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

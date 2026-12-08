@@ -13,15 +13,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,18 +85,13 @@ fun LinkRepoDialog(state: StoreUiState, viewModel: StoreViewModel) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Button(
+                    CatPrimaryButton(
+                        text = "检索",
                         onClick = viewModel::searchLink,
                         enabled = !importState.linkSearching && !importState.linking,
-                    ) {
-                        if (importState.linkSearching || importState.linking) {
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                            Text("处理中", modifier = Modifier.padding(start = 6.dp))
-                        } else {
-                            Text("检索 / 关联")
-                        }
-                    }
-                    TextButton(onClick = viewModel::closeLink) { Text("取消") }
+                        loading = importState.linkSearching || importState.linking,
+                    )
+                    CatTextButton(text = "取消", onClick = viewModel::closeLink)
                 }
 
                 if (error != null) {

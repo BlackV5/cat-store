@@ -20,7 +20,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,7 +66,7 @@ fun AssetPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                 }
 
                 Text(
-                    text = "锁定后，后续更新只下载这个文件（按去掉版本号的文件名匹配）。",
+                    text = "锁定后，后续更新只下载这个文件。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
@@ -164,7 +163,7 @@ fun AssetPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    TextButton(onClick = viewModel::closeAssetPicker) { Text("取消") }
+                    CatTextButton(text = "取消", onClick = viewModel::closeAssetPicker)
                 }
             }
         }
