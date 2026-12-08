@@ -3,6 +3,7 @@ package dev.catstore.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.catstore.domain.AutoMatchItem
@@ -43,10 +45,12 @@ import dev.catstore.ui.StoreViewModel
 import dev.catstore.ui.components.CatBanner
 import dev.catstore.ui.components.CatBannerTone
 import dev.catstore.ui.components.CatCard
+import dev.catstore.ui.components.CatConfirmDialog
 import dev.catstore.ui.components.CatOverlayHeader
 import dev.catstore.ui.components.CatPrimaryButton
 import dev.catstore.ui.components.CatSecondaryButton
 import dev.catstore.ui.components.CatTextButton
+import dev.catstore.ui.components.PackageIcon
 import dev.catstore.ui.components.StatusPill
 
 /**
@@ -70,6 +74,7 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
     val matched = importState.matches
     val alreadyInLibrary = remember(state.library) { state.library.map { it.packageName }.toSet() }
     val pickCount = importState.selectedMatches.size
+    var pendingDelete by remember { mutableStateOf<TrackedApp?>(null) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -175,6 +180,7 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
                     inLibrary = item.packageName in alreadyInLibrary,
                     onToggle = { viewModel.toggleMatch(item.packageName) },
                     onChoose = { index -> viewModel.setMatchCandidate(item.packageName, index) },
+                    onRemove = { viewModel.removeMatch(item.packageName) },
                 )
             }
 
@@ -249,15 +255,29 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
 
         if (pending.isNotEmpty()) {
             item {
-                Text(
-                    text = "待关联仓库 · ${pending.size}",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "待关联仓库 · ${pending.size}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "长按删除",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             items(items = pending, key = { it.packageName }) { app ->
-                PendingLinkRow(app = app, onLink = { viewModel.openLink(app.packageName) })
+                PendingLinkRow(
+                    app = app,
+                    onLink = { viewModel.openLink(app.packageName) },
+                    onLongClick = { pendingDelete = app },
+                )
             }
         }
 
@@ -296,6 +316,20 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
             }
         }
     }
+
+    val deleteTarget = pendingDelete
+    if (deleteTarget != null) {
+        CatConfirmDialog(
+            title = "从应用库中移除？",
+            message = "将移除「${deleteTarget.displayName}」的跟踪记录。已安装的应用不会被卸载。",
+            confirmText = "移除",
+            onConfirm = {
+                viewModel.removeApp(deleteTarget.packageName)
+                pendingDelete = null
+            },
+            onDismiss = { pendingDelete = null },
+        )
+    }
 }
 
 @Composable
@@ -305,10 +339,15 @@ private fun ChosenAppRow(
     onRemove: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .combinedClickable(onClick = {}, onLongClick = onRemove)
+            .padding(top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        PackageIcon(packageName = app.packageName, label = app.label, size = 32.dp)
+        Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
             Text(
                 text = app.label,
                 style = MaterialTheme.typography.titleMedium,
@@ -344,15 +383,17 @@ private fun MatchRow(
     inLibrary: Boolean,
     onToggle: () -> Unit,
     onChoose: (Int) -> Unit,
+    onRemove: () -> Unit,
 ) {
     var menuOpen by remember(item.packageName) { mutableStateOf(false) }
     val chosen = item.chosenRepo
 
-    CatCard {
+    CatCard(modifier = Modifier.combinedClickable(onClick = onToggle, onLongClick = onRemove)) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = checked, onCheckedChange = { onToggle() })
-                Column(modifier = Modifier.weight(1f).padding(start = 2.dp)) {
+                PackageIcon(packageName = item.packageName, label = item.label, size = 32.dp)
+                Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
                     Text(
                         text = item.label,
                         style = MaterialTheme.typography.titleMedium,
@@ -383,7 +424,7 @@ private fun MatchRow(
                 }
             }
 
-            Box(modifier = Modifier.padding(start = 42.dp, top = 2.dp)) {
+            Box(modifier = Modifier.padding(start = 90.dp, top = 2.dp)) {
                 CatSecondaryButton(
                     text = chosen?.fullName ?: "未匹配仓库",
                     onClick = { menuOpen = true },
@@ -424,7 +465,7 @@ private fun MatchRow(
                     text = item.error ?: "没有找到同名仓库，先入库，稍后再补",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 42.dp, top = 4.dp),
+                    modifier = Modifier.padding(start = 90.dp, top = 4.dp),
                 )
             }
         }
@@ -432,13 +473,14 @@ private fun MatchRow(
 }
 
 @Composable
-private fun PendingLinkRow(app: TrackedApp, onLink: () -> Unit) {
-    CatCard {
+private fun PendingLinkRow(app: TrackedApp, onLink: () -> Unit, onLongClick: () -> Unit) {
+    CatCard(modifier = Modifier.combinedClickable(onClick = onLink, onLongClick = onLongClick)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            PackageIcon(packageName = app.packageName, label = app.displayName, size = 32.dp)
+            Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
                 Text(
                     text = app.displayName,
                     style = MaterialTheme.typography.titleMedium,

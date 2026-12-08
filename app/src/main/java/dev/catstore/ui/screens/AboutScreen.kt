@@ -18,8 +18,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -72,6 +72,8 @@ fun AboutScreen(state: StoreUiState, viewModel: StoreViewModel) {
     val latest = update?.latestVersion
     val htmlUrl = update?.htmlUrl
     val updateError = update?.error
+    // 已经确认（查到了最新 tag）且不比当前版本新时，按钮本身就是状态，不再提示一次「已是最新」。
+    val upToDate = update?.newer == false && update?.latestVersion != null && updateError == null
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -136,12 +138,6 @@ fun AboutScreen(state: StoreUiState, viewModel: StoreViewModel) {
                                 container = MaterialTheme.colorScheme.primaryContainer,
                                 content = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
-                        } else if (update?.newer == false) {
-                            StatusPill(
-                                text = "已是最新",
-                                container = MaterialTheme.colorScheme.secondaryContainer,
-                                content = MaterialTheme.colorScheme.onSecondaryContainer,
-                            )
                         }
                     }
 
@@ -170,11 +166,11 @@ fun AboutScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         CatPrimaryButton(
-                            text = "检查更新",
+                            text = if (upToDate) "已是最新" else "检查更新",
                             onClick = viewModel::checkSelfUpdate,
-                            enabled = update?.checking != true,
+                            enabled = update?.checking != true && !upToDate,
                             loading = update?.checking == true,
-                            icon = Icons.Rounded.Refresh,
+                            icon = if (upToDate) Icons.Rounded.CheckCircle else Icons.Rounded.Refresh,
                         )
                         if (!htmlUrl.isNullOrBlank()) {
                             CatSecondaryButton(
@@ -183,6 +179,36 @@ fun AboutScreen(state: StoreUiState, viewModel: StoreViewModel) {
                             )
                         }
                     }
+                }
+            }
+        }
+
+        item {
+            CatCard(modifier = Modifier.clickable { openUrl(CatStoreInfo.PROJECT_URL) }) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "项目主页",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = CatStoreInfo.PROJECT_URL,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = "在浏览器打开",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
                 }
             }
         }
@@ -226,43 +252,6 @@ fun AboutScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         contentDescription = "在浏览器打开",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
-        }
-
-        item {
-            CatCard {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "项目主页",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = CatStoreInfo.PROJECT_URL,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        CatSecondaryButton(
-                            text = "打开",
-                            onClick = { openUrl(CatStoreInfo.PROJECT_URL) },
-                            compact = true,
-                        )
-                    }
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 12.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-                    )
-                    Text(
-                        text = "自身更新同样通过 GitHub Release 分发，每次发布都会校验签名指纹，保证可覆盖升级。",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }

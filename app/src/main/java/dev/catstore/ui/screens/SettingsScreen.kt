@@ -1,5 +1,6 @@
 package dev.catstore.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,6 +15,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
@@ -156,7 +158,7 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                     }
 
                     CatSecondaryButton(
-                        text = "添加镜像",
+                        text = "自定义镜像",
                         onClick = { addDialog = true },
                         icon = Icons.Rounded.Add,
                         modifier = Modifier.padding(top = 14.dp),
@@ -246,7 +248,7 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
 
         item { SectionTitle("关于") }
         item {
-            CatCard {
+            CatCard(modifier = Modifier.clickable(onClick = viewModel::openAbout)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -263,10 +265,11 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    CatSecondaryButton(
-                        text = "查看",
-                        onClick = viewModel::openAbout,
-                        compact = true,
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -433,7 +436,7 @@ private fun MirrorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "添加镜像" else "编辑镜像") },
+        title = { Text(if (initial == null) "自定义镜像" else "编辑镜像") },
         text = {
             Column {
                 OutlinedTextField(

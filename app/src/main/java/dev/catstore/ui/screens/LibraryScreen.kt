@@ -1,6 +1,7 @@
 package dev.catstore.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,6 +31,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,6 +47,7 @@ import dev.catstore.ui.StoreViewModel
 import dev.catstore.ui.components.CatAvatar
 import dev.catstore.ui.components.CatBanner
 import dev.catstore.ui.components.CatCard
+import dev.catstore.ui.components.CatConfirmDialog
 import dev.catstore.ui.components.CatPrimaryButton
 import dev.catstore.ui.components.CatSecondaryButton
 import dev.catstore.ui.components.CatTopBar
@@ -53,6 +59,7 @@ import dev.catstore.ui.components.StatusPill
 fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
     val updates = state.library.count { it.updateAvailable }
     val pending = state.pendingLinks.size
+    var pendingDelete by remember { mutableStateOf<TrackedApp?>(null) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -124,6 +131,7 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                             viewModel.openLink(app.packageName)
                         }
                     },
+                    onLongClick = { pendingDelete = app },
                     onUpdate = { viewModel.updateApp(app) },
                     onOpen = { viewModel.openApp(app.packageName) },
                     onCancel = { viewModel.cancelDownload(app.packageName) },
@@ -134,6 +142,20 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                 )
             }
         }
+    }
+
+    val target = pendingDelete
+    if (target != null) {
+        CatConfirmDialog(
+            title = "从应用库中移除？",
+            message = "将移除「${target.displayName}」的跟踪记录。${target.displayName} 已安装的应用不会被卸载，重新导入即可恢复。",
+            confirmText = "移除",
+            onConfirm = {
+                viewModel.removeApp(target.packageName)
+                pendingDelete = null
+            },
+            onDismiss = { pendingDelete = null },
+        )
     }
 }
 
@@ -203,6 +225,7 @@ private fun LibraryCard(
     app: TrackedApp,
     download: DownloadView?,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onUpdate: () -> Unit,
     onOpen: () -> Unit,
     onCancel: () -> Unit,
@@ -211,7 +234,7 @@ private fun LibraryCard(
     onUnlock: () -> Unit,
     onLink: () -> Unit,
 ) {
-    CatCard(modifier = Modifier.clickable(onClick = onClick)) {
+    CatCard(modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
         Column(modifier = Modifier.padding(14.dp)) {
             val pin = app.pin
             val error = app.lastError
