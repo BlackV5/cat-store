@@ -206,31 +206,47 @@ sealed interface InstallOutcome {
     data class Failure(val message: String) : InstallOutcome
 }
 
+/**
+ * Preset download mirrors. All of them are plain URL-prefix proxies, so the same entry also
+ * works for API requests once "代理 GitHub API" is switched on. They start disabled: the user
+ * enables what actually works on their network. Anything else is added as a custom mirror.
+ */
 object DefaultMirrors {
     val list: List<MirrorSetting> = listOf(
         MirrorSetting(
             id = "ghfast",
-            name = "ghfast.top",
+            name = "GHFast",
             template = "https://ghfast.top/{url}",
             enabled = false,
         ),
         MirrorSetting(
-            id = "ghproxy-net",
-            name = "ghproxy.net",
-            template = "https://ghproxy.net/{url}",
-            enabled = false,
-        ),
-        MirrorSetting(
             id = "gh-proxy",
-            name = "gh-proxy.com",
+            name = "GH-Proxy",
             template = "https://gh-proxy.com/{url}",
             enabled = false,
         ),
         MirrorSetting(
-            id = "moeyy",
-            name = "github.moeyy.xyz",
-            template = "https://github.moeyy.xyz/{url}",
+            id = "hiwiki",
+            name = "HiWiki",
+            template = "https://gh.hiwiki.org/{url}",
+            enabled = false,
+        ),
+        MirrorSetting(
+            id = "gitmirror",
+            name = "GitMirror",
+            template = "https://hub.gitmirror.com/{url}",
+            enabled = false,
+        ),
+        MirrorSetting(
+            id = "llkk",
+            name = "LLKK",
+            template = "https://gh.llkk.cc/{url}",
             enabled = false,
         ),
     )
+
+    /** Presets that were removed because they got too slow; dropped once on upgrade. */
+    val legacyIds: Set<String> = setOf("ghproxy-net", "moeyy")
+
+    val presetIds: Set<String> = list.map { it.id }.toSet()
 }

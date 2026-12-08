@@ -32,7 +32,13 @@ class SettingsStore(
                 null
             }
             val normalized = (loaded ?: AppSettings()).let { settings ->
-                if (settings.mirrors.isEmpty()) settings.copy(mirrors = DefaultMirrors.list) else settings
+                // Presets are owned by the app: drop retired ones, keep the user's enable state for
+                // the ones that survived, and append everything the user added by hand.
+                val kept = settings.mirrors.filterNot { it.id in DefaultMirrors.legacyIds }
+                val storedById = kept.associateBy { it.id }
+                val presets = DefaultMirrors.list.map { preset -> storedById[preset.id] ?: preset }
+                val custom = kept.filterNot { it.id in DefaultMirrors.presetIds }
+                settings.copy(mirrors = presets + custom)
             }
             _settings.value = normalized
         }
