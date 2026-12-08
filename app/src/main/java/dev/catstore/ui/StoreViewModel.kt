@@ -12,7 +12,6 @@ import dev.catstore.data.DownloadException
 import dev.catstore.data.ImportException
 import dev.catstore.data.RepoRef
 import dev.catstore.domain.AssetIdentity
-import dev.catstore.domain.AssetPin
 import dev.catstore.domain.AutoMatchItem
 import dev.catstore.domain.DownloadProgress
 import dev.catstore.domain.ImportCandidate
@@ -20,6 +19,7 @@ import dev.catstore.domain.ImportReport
 import dev.catstore.domain.InstallOutcome
 import dev.catstore.domain.MirrorSetting
 import dev.catstore.domain.ReleaseAsset
+import dev.catstore.domain.ReleaseInfo
 import dev.catstore.domain.SelfUpdate
 import dev.catstore.domain.TrackedApp
 import dev.catstore.domain.UpdateResolution
@@ -121,13 +121,13 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     fun closeOverlay() {
-        _state.value.importState.stagedApks.forEach { graph.importer.discard(it.file) }
         _state.update {
             it.copy(
                 overlay = null,
                 detail = null,
                 detailError = null,
                 importState = ImportUiState(),
+                assetPicker = null,
             )
         }
     }
@@ -255,64 +255,95 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     /**
-     * Locks or unlocks the tracked asset at any time. Unlocking keeps following whatever APK the
-     * newest release offers; locking pins the currently known file by its version-less fingerprint.
+     * Locking never guesses: the user picks the exact asset in a dialog. Unlocking simply drops
+     * the pin so updates follow whatever APK the newest release offers.
      */
-    fun setLock(app: TrackedApp, lock: Boolean) {
+    fun toggleLock(app: TrackedApp) {
         if (!app.hasRepo) {
-            postMessage("请先关联仓库，再锁定下载文件")
+            postMessage("请先关联仓库，再选择要锁定的文件")
             return
         }
-        viewModelScope.launch {
-            if (!lock) {
+        if (app.pin != null) {
+            viewModelScope.launch {
                 graph.library.update(app.packageName) {
                     it.copy(pin = null, pinMissing = false, lastError = null)
                 }
                 postMessage("已解锁，更新时会选择最新 Release 中最合适的 APK")
-                return@launch
             }
-            val knownName = app.latestAssetName
-            if (knownName != null) {
-                graph.library.update(app.packageName) {
-                    it.copy(
-                        pin = AssetPin(
-                            assetName = knownName,
-                            stableKey = AssetIdentity.stableKey(knownName),
-                            releaseTag = app.latestTag,
-                        ),
-                        pinMissing = false,
-                        lastError = null,
-                    )
-                }
-                postMessage("已锁定 $knownName")
-                return@launch
-            }
-            try {
-                val releases = graph.api.releases(app.owner, app.repo)
-                val includePre = app.includePrerelease || graph.settings.current.includePrerelease
-                when (val resolution = UpdateResolver.resolve(app.copy(pin = null), releases, graph.deviceAbis, includePre)) {
-                    is UpdateResolution.Target -> {
-                        graph.library.update(app.packageName) {
-                            it.copy(
-                                pin = AssetIdentity.makePin(resolution.asset, resolution.tag),
-                                latestTag = resolution.tag,
-                                latestAssetName = resolution.asset.name,
-                                latestPublishedAt = resolution.publishedAt,
-                                pinMissing = false,
-                                lastError = null,
-                                lastCheckedAt = System.currentTimeMillis(),
-                            )
-                        }
-                        postMessage("已锁定 ${resolution.asset.name}")
-                    }
+            return
+        }
+        openAssetPicker(app)
+    }
 
-                    else -> postMessage("这个仓库没有可锁定的 APK，请到仓库详情里手动选择")
+    fun openAssetPicker(app: TrackedApp) {
+        if (!app.hasRepo) {
+            postMessage("请先关联仓库，再选择要锁定的文件")
+            return
+        }
+        _state.update {
+            it.copy(
+                assetPicker = AssetPickerState(
+                    packageName = app.packageName,
+                    appName = app.displayName,
+                    owner = app.owner,
+                    repo = app.repo,
+                    currentKey = app.pin?.effectiveKey(),
+                    loading = true,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            try {
+                val includePre = app.includePrerelease || graph.settings.current.includePrerelease
+                val releases = graph.api.releases(app.owner, app.repo)
+                    .filter { !it.draft && (includePre || !it.prerelease) }
+                    .map { release ->
+                        release.copy(assets = release.assets.filter { it.name.endsWith(".apk", true) })
+                    }
+                    .filter { it.assets.isNotEmpty() }
+                val picker = _state.value.assetPicker
+                if (picker?.packageName != app.packageName) return@launch
+                _state.update {
+                    it.copy(
+                        assetPicker = picker.copy(
+                            loading = false,
+                            releases = releases,
+                            error = if (releases.isEmpty()) "这个仓库的 Release 里没有 APK 文件" else null,
+                        ),
+                    )
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                postMessage(userMessage(t))
+                val picker = _state.value.assetPicker ?: return@launch
+                if (picker.packageName != app.packageName) return@launch
+                _state.update {
+                    it.copy(assetPicker = picker.copy(loading = false, error = userMessage(t)))
+                }
             }
+        }
+    }
+
+    fun closeAssetPicker() {
+        _state.update { it.copy(assetPicker = null) }
+    }
+
+    fun pickAsset(release: ReleaseInfo, asset: ReleaseAsset) {
+        val picker = _state.value.assetPicker ?: return
+        viewModelScope.launch {
+            graph.library.update(picker.packageName) {
+                it.copy(
+                    pin = AssetIdentity.makePin(asset, release.tag),
+                    latestTag = release.tag,
+                    latestAssetName = asset.name,
+                    latestPublishedAt = release.publishedAt,
+                    pinMissing = false,
+                    lastError = null,
+                    lastCheckedAt = System.currentTimeMillis(),
+                )
+            }
+            _state.update { it.copy(assetPicker = null) }
+            postMessage("已锁定 ${asset.name}")
         }
     }
 
@@ -407,8 +438,13 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         viewModelScope.launch { graph.settings.setMirrorEnabled(id, enabled) }
     }
 
-    fun saveMirror(existingId: String?, name: String, template: String) {
-        val error = dev.catstore.data.MirrorResolver.validateTemplate(template)
+    fun saveMirror(existingId: String?, name: String, template: String, apiEnabled: Boolean) {
+        val trimmed = template.trim()
+        val error = if (apiEnabled) {
+            dev.catstore.data.MirrorResolver.validateApiTemplate(trimmed)
+        } else {
+            dev.catstore.data.MirrorResolver.validateTemplate(trimmed)
+        }
         if (error != null) {
             postMessage(error)
             return
@@ -416,12 +452,25 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         val mirror = MirrorSetting(
             id = existingId ?: "custom-${System.currentTimeMillis()}",
             name = name.trim().ifEmpty { "自定义镜像" },
-            template = template.trim(),
+            template = trimmed,
             enabled = true,
+            // Only the full-URL form can wrap an api.github.com request.
+            apiEnabled = apiEnabled && "{url}" in trimmed,
         )
         viewModelScope.launch {
             graph.settings.upsertMirror(mirror)
             postMessage("镜像已保存")
+        }
+    }
+
+    fun setMirrorApi(id: String, enabled: Boolean) {
+        val mirror = graph.settings.current.mirrors.firstOrNull { it.id == id } ?: return
+        if (!mirror.template.contains("{url}")) {
+            postMessage("该镜像使用 {owner}/{repo}/{asset} 形式，无法代理 API，请改用 {url}")
+            return
+        }
+        viewModelScope.launch {
+            graph.settings.upsertMirror(mirror.copy(apiEnabled = enabled))
         }
     }
 
@@ -440,70 +489,72 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 
-    fun setImportMode(mode: ImportMode) {
-        _state.update { it.copy(importState = it.importState.copy(mode = mode, error = null)) }
-    }
-
-    fun setImportFilter(value: String) {
-        _state.update { it.copy(importState = it.importState.copy(filter = value)) }
-    }
-
-    fun toggleImported(packageName: String) {
-        _state.update { current ->
-            val selected = current.importState.selected
-            val next = if (packageName in selected) selected - packageName else selected + packageName
-            current.copy(importState = current.importState.copy(selected = next))
-        }
-    }
-
-    fun selectVisibleInstalled() {
-        _state.update { current ->
-            val visible = current.importState.filteredInstalled().map { it.packageName }.toSet()
-            val allSelected = visible.isNotEmpty() && visible.all { it in current.importState.selected }
-            val next = if (allSelected) {
-                current.importState.selected - visible
-            } else {
-                current.importState.selected + visible
-            }
-            current.copy(importState = current.importState.copy(selected = next))
-        }
-    }
-
-    fun pickApks(uris: List<Uri>) {
-        if (uris.isEmpty()) return
-        viewModelScope.launch {
-            _state.update { it.copy(importState = it.importState.copy(staging = true, error = null)) }
-            val added = mutableListOf<dev.catstore.domain.ApkInfo>()
-            var problem: String? = null
-            uris.forEach { uri ->
-                try {
-                    added += graph.importer.stageApk(uri)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (t: Throwable) {
-                    if (problem == null) problem = userMessage(t)
-                }
-            }
-            _state.update { current ->
-                val merged = (current.importState.stagedApks + added).distinctBy { it.packageName }
-                current.copy(
-                    importState = current.importState.copy(
-                        stagedApks = merged,
-                        staging = false,
-                        error = problem,
-                    ),
-                )
-            }
-        }
-    }
-
-    fun removeStagedApk(packageName: String) {
-        val target = _state.value.importState.stagedApks.firstOrNull { it.packageName == packageName }
-        target?.let { graph.importer.discard(it.file) }
+    fun openAppPicker() {
         _state.update { current ->
             current.copy(
                 importState = current.importState.copy(
-                    stagedApks = current.importState.stagedApks.filterNot { it.packageName == packageName },
+                    pickerOpen = true,
+                    pickerDraft = current.importState.selected,
+                    pickerFilter = "",
+                    error = null,
+                ),
+            )
+        }
+        loadInstalled()
+    }
+
+    fun closeAppPicker() {
+        _state.update { it.copy(importState = it.importState.copy(pickerOpen = false)) }
+    }
+
+    fun setPickerFilter(value: String) {
+        _state.update { it.copy(importState = it.importState.copy(pickerFilter = value)) }
+    }
+
+    fun togglePickerDraft(packageName: String) {
+        _state.update { current ->
+            val draft = current.importState.pickerDraft
+            val next = if (packageName in draft) draft - packageName else draft + packageName
+            current.copy(importState = current.importState.copy(pickerDraft = next))
+        }
+    }
+
+    /** Selects or clears everything currently visible under the picker's filter. */
+    fun selectAllVisiblePicker() {
+        _state.update { current ->
+            val visible = current.importState.visibleInstalled().map { it.packageName }.toSet()
+            val allSelected = visible.isNotEmpty() && visible.all { it in current.importState.pickerDraft }
+            val draft = if (allSelected) {
+                current.importState.pickerDraft - visible
+            } else {
+                current.importState.pickerDraft + visible
+            }
+            current.copy(importState = current.importState.copy(pickerDraft = draft))
+        }
+    }
+
+    fun confirmAppPicker() {
+        _state.update { current ->
+            current.copy(
+                importState = current.importState.copy(
+                    pickerOpen = false,
+                    selected = current.importState.pickerDraft,
+                    // The selection changed, so earlier match results no longer describe it.
+                    matches = emptyList(),
+                    selectedMatches = emptySet(),
+                    error = null,
+                ),
+            )
+        }
+    }
+
+    fun removeSelected(packageName: String) {
+        _state.update { current ->
+            current.copy(
+                importState = current.importState.copy(
+                    selected = current.importState.selected - packageName,
+                    matches = emptyList(),
+                    selectedMatches = emptySet(),
                 ),
             )
         }
@@ -615,11 +666,9 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     fun clearImportSelection() {
-        _state.value.importState.stagedApks.forEach { graph.importer.discard(it.file) }
         _state.update {
             it.copy(
                 importState = it.importState.copy(
-                    stagedApks = emptyList(),
                     selected = emptySet(),
                     matches = emptyList(),
                     selectedMatches = emptySet(),
@@ -744,10 +793,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     fun confirmImport() {
-        when (_state.value.importState.mode) {
-            ImportMode.Auto -> confirmAuto()
-            ImportMode.Manual -> confirmManual()
-        }
+        confirmAuto()
     }
 
     private fun confirmAuto() {
@@ -809,64 +855,6 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 
-    private fun confirmManual() {
-        val importUi = _state.value.importState
-        val apks = importUi.stagedApks
-        val installed = importUi.installedApps.filter { it.packageName in importUi.selected }
-        if (apks.isEmpty() && installed.isEmpty()) {
-            _state.update { it.copy(importState = it.importState.copy(error = "请选择 APK 文件或已安装应用")) }
-            return
-        }
-        viewModelScope.launch {
-            _state.update {
-                it.copy(importState = it.importState.copy(importing = true, error = null, report = null))
-            }
-            var linked = 0
-            var pending = 0
-            val known = graph.library.apps.value.associateBy { it.packageName }
-
-            apks.forEach { apk ->
-                val local = graph.inspector.installed(apk.packageName)
-                val entry = manualEntry(
-                    packageName = apk.packageName,
-                    label = apk.label,
-                    versionName = local?.versionName ?: apk.versionName,
-                    versionCode = local?.versionCode ?: apk.versionCode,
-                    signature = local?.signatureSha256 ?: apk.signatureSha256,
-                    installedNow = local != null,
-                    keep = known[apk.packageName],
-                )
-                graph.library.upsert(entry)
-                if (entry.hasRepo) linked++ else pending++
-                graph.importer.discard(apk.file)
-            }
-            installed.forEach { app ->
-                val entry = manualEntry(
-                    packageName = app.packageName,
-                    label = app.label,
-                    versionName = app.versionName,
-                    versionCode = app.versionCode,
-                    signature = app.signatureSha256,
-                    installedNow = true,
-                    keep = known[app.packageName],
-                )
-                graph.library.upsert(entry)
-                if (entry.hasRepo) linked++ else pending++
-            }
-            _state.update {
-                it.copy(
-                    importState = it.importState.copy(
-                        importing = false,
-                        stagedApks = emptyList(),
-                        selected = emptySet(),
-                        report = ImportReport(imported = linked + pending, skipped = 0, failed = 0),
-                    ),
-                )
-            }
-            postMessage("已导入 ${linked + pending} 个，待关联 $pending 个")
-        }
-    }
-
     private fun appFromMatch(row: AutoMatchItem, candidate: ImportCandidate): TrackedApp {
         val local = graph.inspector.installed(row.packageName)
         val now = System.currentTimeMillis()
@@ -904,39 +892,6 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             installedPublishedAt = if (local != null) now else null,
             signatureSha256 = local?.signatureSha256 ?: row.signatureSha256,
             lastCheckedAt = now,
-        )
-    }
-
-    private fun manualEntry(
-        packageName: String,
-        label: String,
-        versionName: String?,
-        versionCode: Long,
-        signature: String?,
-        installedNow: Boolean,
-        keep: TrackedApp?,
-    ): TrackedApp {
-        val now = System.currentTimeMillis()
-        return TrackedApp(
-            packageName = packageName,
-            owner = keep?.owner.orEmpty(),
-            repo = keep?.repo.orEmpty(),
-            displayName = label.ifBlank { keep?.displayName.orEmpty() }.ifBlank { packageName },
-            iconUrl = keep?.iconUrl,
-            installedVersionName = versionName ?: keep?.installedVersionName,
-            installedVersionCode = versionCode.takeIf { it > 0L } ?: keep?.installedVersionCode ?: 0L,
-            installedTag = versionName ?: keep?.installedTag,
-            installedPublishedAt = if (installedNow) now else keep?.installedPublishedAt,
-            signatureSha256 = signature ?: keep?.signatureSha256,
-            pin = keep?.pin,
-            includePrerelease = keep?.includePrerelease ?: false,
-            latestTag = keep?.latestTag,
-            latestAssetName = keep?.latestAssetName,
-            latestPublishedAt = keep?.latestPublishedAt,
-            updateAvailable = false,
-            pinMissing = keep?.pinMissing ?: false,
-            lastError = null,
-            lastCheckedAt = keep?.lastCheckedAt ?: now,
         )
     }
 

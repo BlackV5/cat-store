@@ -95,7 +95,8 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
             CatCard {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = "下载 Release 文件时按顺序尝试已启用的镜像，失败后自动回退到直连 GitHub。镜像只改写下载地址，不接触 GitHub API。",
+                        text = "下载 Release 文件时按顺序尝试已启用的镜像，失败后自动回退直连。" +
+                            "打开「代理 GitHub API」的镜像也会用于搜索、Release 等数据请求，同样失败即回退直连。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -122,6 +123,7 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                                     viewModel.setMirrorEnabled(mirror.id, enabled)
                                 },
                                 onTest = { viewModel.testMirror(mirror) },
+                                onApiToggle = { viewModel.setMirrorApi(mirror.id, it) },
                                 onEdit = { editing = mirror },
                                 onMove = { delta -> viewModel.moveMirror(mirror.id, delta) },
                                 onDelete = { viewModel.deleteMirror(mirror.id) },
@@ -286,8 +288,8 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                 addDialog = false
                 editing = null
             },
-            onSave = { id, name, template ->
-                viewModel.saveMirror(id, name, template)
+            onSave = { id, name, template, apiEnabled ->
+                viewModel.saveMirror(id, name, template, apiEnabled)
                 addDialog = false
                 editing = null
             },
@@ -328,6 +330,7 @@ private fun MirrorRow(
     canMoveDown: Boolean,
     onEnabledChange: (Boolean) -> Unit,
     onTest: () -> Unit,
+    onApiToggle: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onMove: (Int) -> Unit,
     onDelete: () -> Unit,
@@ -350,6 +353,14 @@ private fun MirrorRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (mirror.apiEnabled) {
+                Text(
+                    text = "同时代理 GitHub API",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
             if (test != null) {
                 Text(
                     text = test.message,
@@ -384,6 +395,13 @@ private fun MirrorRow(
                 },
             )
             DropdownMenuItem(
+                text = { Text(if (mirror.apiEnabled) "不代理 GitHub API" else "代理 GitHub API") },
+                onClick = {
+                    menuOpen = false
+                    onApiToggle(!mirror.apiEnabled)
+                },
+            )
+            DropdownMenuItem(
                 text = { Text("上移") },
                 enabled = canMoveUp,
                 onClick = {
@@ -414,10 +432,11 @@ private fun MirrorRow(
 private fun MirrorDialog(
     initial: MirrorSetting?,
     onDismiss: () -> Unit,
-    onSave: (String?, String, String) -> Unit,
+    onSave: (String?, String, String, Boolean) -> Unit,
 ) {
     var name by remember(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
     var template by remember(initial?.id) { mutableStateOf(initial?.template ?: "https://") }
+    var apiEnabled by remember(initial?.id) { mutableStateOf(initial?.apiEnabled ?: false) }
     var error by remember(initial?.id) { mutableStateOf<String?>(null) }
 
     AlertDialog(
@@ -444,6 +463,24 @@ private fun MirrorDialog(
                     },
                     isError = error != null,
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "代理 GitHub API",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "搜索与 Release 等数据请求也走该镜像，需要 {url} 形式",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = apiEnabled, onCheckedChange = { apiEnabled = it })
+                }
                 if (error != null) {
                     Text(
                         text = error.orEmpty(),
@@ -456,11 +493,15 @@ private fun MirrorDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val message = MirrorResolver.validateTemplate(template)
+                    val message = if (apiEnabled) {
+                        MirrorResolver.validateApiTemplate(template)
+                    } else {
+                        MirrorResolver.validateTemplate(template)
+                    }
                     if (message != null) {
                         error = message
                     } else {
-                        onSave(initial?.id, name, template)
+                        onSave(initial?.id, name, template, apiEnabled)
                     }
                 },
             ) {

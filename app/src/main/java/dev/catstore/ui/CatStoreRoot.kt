@@ -24,6 +24,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.catstore.ui.components.AppPickerDialog
+import dev.catstore.ui.components.AssetPickerDialog
 import dev.catstore.ui.components.LinkRepoDialog
 import dev.catstore.ui.screens.AboutScreen
 import dev.catstore.ui.screens.DetailScreen
@@ -83,6 +85,8 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
     }
 
     LinkRepoDialog(state = state, viewModel = viewModel)
+    AppPickerDialog(state = state, viewModel = viewModel)
+    AssetPickerDialog(state = state, viewModel = viewModel)
 }
 
 @Composable

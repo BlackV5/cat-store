@@ -1,6 +1,5 @@
 package dev.catstore.ui
 
-import dev.catstore.domain.ApkInfo
 import dev.catstore.domain.AppSettings
 import dev.catstore.domain.AutoMatchItem
 import dev.catstore.domain.ImportReport
@@ -44,20 +43,17 @@ data class RepoDetailState(
     val tracked: TrackedApp?,
 )
 
-/** Two ways of importing: match by name, or pick files/apps manually. */
-enum class ImportMode {
-    Auto,
-    Manual,
-}
-
+/**
+ * Import always goes through the same path: pick installed apps in a dialog, then match them on
+ * GitHub by name. [pickerDraft] holds the dialog's working selection until it is confirmed.
+ */
 data class ImportUiState(
-    val mode: ImportMode = ImportMode.Auto,
     val installedApps: List<InstalledAppInfo> = emptyList(),
     val installedLoading: Boolean = false,
-    val filter: String = "",
     val selected: Set<String> = emptySet(),
-    val stagedApks: List<ApkInfo> = emptyList(),
-    val staging: Boolean = false,
+    val pickerOpen: Boolean = false,
+    val pickerDraft: Set<String> = emptySet(),
+    val pickerFilter: String = "",
     val matching: Boolean = false,
     val matchProgress: String = "",
     val selectedMatches: Set<String> = emptySet(),
@@ -73,6 +69,28 @@ data class ImportUiState(
     val linkResults: List<RepoSummary> = emptyList(),
     val linking: Boolean = false,
     val linkError: String? = null,
+) {
+    val chosenApps: List<InstalledAppInfo> get() = installedApps.filter { it.packageName in selected }
+
+    fun visibleInstalled(keyword: String = pickerFilter): List<InstalledAppInfo> {
+        val trimmed = keyword.trim().lowercase()
+        if (trimmed.isEmpty()) return installedApps
+        return installedApps.filter {
+            it.label.lowercase().contains(trimmed) || it.packageName.lowercase().contains(trimmed)
+        }
+    }
+}
+
+/** The dialog that lists a repository's releases so a specific asset can be locked. */
+data class AssetPickerState(
+    val packageName: String,
+    val appName: String,
+    val owner: String,
+    val repo: String,
+    val currentKey: String? = null,
+    val loading: Boolean = true,
+    val error: String? = null,
+    val releases: List<ReleaseInfo> = emptyList(),
 )
 
 data class UiMessage(
@@ -98,6 +116,7 @@ data class StoreUiState(
     val settings: AppSettings = AppSettings(),
     val mirrorTests: Map<String, MirrorTestResult> = emptyMap(),
     val importState: ImportUiState = ImportUiState(),
+    val assetPicker: AssetPickerState? = null,
     val installPermission: Boolean = false,
     val appSignature: String? = null,
     val selfUpdate: SelfUpdate? = null,
@@ -105,13 +124,4 @@ data class StoreUiState(
 ) {
     /** Entries that were imported without a repository and still need to be linked. */
     val pendingLinks: List<TrackedApp> get() = library.filter { !it.hasRepo }
-}
-
-/** Installed apps narrowed by the import screen's filter field. */
-fun ImportUiState.filteredInstalled(): List<InstalledAppInfo> {
-    val keyword = filter.trim().lowercase()
-    if (keyword.isEmpty()) return installedApps
-    return installedApps.filter {
-        it.label.lowercase().contains(keyword) || it.packageName.lowercase().contains(keyword)
-    }
 }

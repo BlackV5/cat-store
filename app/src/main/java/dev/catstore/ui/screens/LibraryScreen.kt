@@ -183,7 +183,8 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                     onOpen = { viewModel.openApp(app.packageName) },
                     onCancel = { viewModel.cancelDownload(app.packageName) },
                     onDismiss = { viewModel.dismissDownload(app.packageName) },
-                    onLockToggle = { viewModel.setLock(app, app.pin == null) },
+                    onPickAsset = { viewModel.openAssetPicker(app) },
+                    onUnlock = { viewModel.toggleLock(app) },
                     onLink = { viewModel.openLink(app.packageName) },
                 )
             }
@@ -239,7 +240,8 @@ private fun LibraryCard(
     onOpen: () -> Unit,
     onCancel: () -> Unit,
     onDismiss: () -> Unit,
-    onLockToggle: () -> Unit,
+    onPickAsset: () -> Unit,
+    onUnlock: () -> Unit,
     onLink: () -> Unit,
 ) {
     CatCard(modifier = Modifier.clickable(onClick = onClick)) {
@@ -304,7 +306,7 @@ private fun LibraryCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 10.dp)
-                        .clickable(onClick = onLockToggle),
+                        .clickable(onClick = onPickAsset),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
@@ -325,12 +327,15 @@ private fun LibraryCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).padding(start = 6.dp),
                     )
-                    Text(
-                        text = if (pin != null) "解锁" else "锁定",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 6.dp),
-                    )
+                    TextButton(
+                        onClick = if (pin != null) onUnlock else onPickAsset,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = if (pin != null) "解锁" else "选择文件",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
                 }
             }
 

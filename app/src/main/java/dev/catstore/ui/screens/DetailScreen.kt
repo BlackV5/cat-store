@@ -161,7 +161,8 @@ fun DetailScreen(
                     TrackedCard(
                         app = tracked,
                         onUpdate = { viewModel.updateApp(tracked) },
-                        onLockToggle = { viewModel.setLock(tracked, tracked.pin == null) },
+                        onPickAsset = { viewModel.openAssetPicker(tracked) },
+                        onUnlock = { viewModel.toggleLock(tracked) },
                         onUninstall = { viewModel.uninstall(tracked.packageName) },
                         onRemove = { viewModel.removeApp(tracked.packageName) },
                     )
@@ -274,7 +275,8 @@ private fun RepoHeader(detail: RepoDetailState) {
 private fun TrackedCard(
     app: TrackedApp,
     onUpdate: () -> Unit,
-    onLockToggle: () -> Unit,
+    onPickAsset: () -> Unit,
+    onUnlock: () -> Unit,
     onUninstall: () -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -330,7 +332,7 @@ private fun TrackedCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onLockToggle),
+                    .clickable(onClick = onPickAsset),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
@@ -357,11 +359,15 @@ private fun TrackedCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Text(
-                    text = if (pin != null) "解锁" else "锁定",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                TextButton(
+                    onClick = if (pin != null) onUnlock else onPickAsset,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = if (pin != null) "解锁" else "选择文件",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
             }
 
             if (error != null) {

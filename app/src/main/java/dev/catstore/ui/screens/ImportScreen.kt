@@ -22,20 +22,16 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,26 +44,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.catstore.domain.ApkInfo
 import dev.catstore.domain.AutoMatchItem
 import dev.catstore.domain.InstalledAppInfo
 import dev.catstore.domain.TrackedApp
-import dev.catstore.ui.ImportMode
 import dev.catstore.ui.StoreUiState
 import dev.catstore.ui.StoreViewModel
 import dev.catstore.ui.components.CatCard
 import dev.catstore.ui.components.StatusPill
 import dev.catstore.ui.components.shortDigest
-import dev.catstore.ui.filteredInstalled
 
 @Composable
 fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
     BackHandler { viewModel.closeOverlay() }
 
     val importState = state.importState
-    val openApks = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) viewModel.pickApks(uris)
-    }
     val openManifest = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(viewModel::importLibrary)
     }
@@ -75,9 +65,9 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
         uri?.let(viewModel::exportLibrary)
     }
 
-    val installed = importState.filteredInstalled()
+    val chosen = importState.chosenApps
     val pending = state.pendingLinks
-    val chosenCount = importState.selected.size + importState.stagedApks.size
+    val chosenCount = chosen.size
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -108,150 +98,68 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
         }
 
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = importState.mode == ImportMode.Auto,
-                    onClick = { viewModel.setImportMode(ImportMode.Auto) },
-                    label = { Text("按名称自动匹配") },
-                )
-                FilterChip(
-                    selected = importState.mode == ImportMode.Manual,
-                    onClick = { viewModel.setImportMode(ImportMode.Manual) },
-                    label = { Text("手动多选") },
-                )
-            }
-        }
-
-        item {
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = if (importState.mode == ImportMode.Auto) {
-                        "勾选应用后按名称在 GitHub 检索，匹配不到的会先入库，之后逐个补仓库。"
-                    } else {
-                        "直接多选 APK 或已安装应用入库，不检索仓库；导入后逐个补仓库。"
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                )
-            }
-        }
-
-        item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 StepHeader(number = "1", title = "选择应用")
                 Box(modifier = Modifier.weight(1f))
-                TextButton(onClick = viewModel::selectVisibleInstalled) {
-                    Text("全选 / 取消")
+                TextButton(onClick = viewModel::openAppPicker) {
+                    Text(if (chosenCount == 0) "选择" else "重新选择")
                 }
             }
         }
 
         item {
-            OutlinedTextField(
-                value = importState.filter,
-                onValueChange = viewModel::setImportFilter,
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                shape = MaterialTheme.shapes.large,
-                leadingIcon = {
-                    Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                },
-                trailingIcon = {
-                    if (importState.filter.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.setImportFilter("") }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "清空", modifier = Modifier.size(17.dp))
+            CatCard {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    if (chosen.isEmpty()) {
+                        Text(
+                            text = "还没有选择应用。点「选择」从已安装应用里勾选，可以一次选多个。",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedButton(
+                            onClick = viewModel::openAppPicker,
+                            modifier = Modifier.padding(top = 10.dp),
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text("选择应用", modifier = Modifier.padding(start = 6.dp))
+                        }
+                    } else {
+                        Text(
+                            text = "已选择 $chosenCount 个应用",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        chosen.take(8).forEach { app ->
+                            ChosenAppRow(app = app, onRemove = { viewModel.removeSelected(app.packageName) })
+                        }
+                        if (chosen.size > 8) {
+                            Text(
+                                text = "另有 ${chosen.size - 8} 个已隐藏",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
                         }
                     }
-                },
-            )
-        }
-
-        if (importState.mode == ImportMode.Manual) {
-            item {
-                OutlinedButton(
-                    onClick = { openApks.launch(arrayOf("*/*")) },
-                    enabled = !importState.staging,
-                ) {
-                    if (importState.staging) {
-                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                        Text("正在读取", modifier = Modifier.padding(start = 6.dp))
-                    } else {
-                        Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text("选择 APK 文件（可多选）", modifier = Modifier.padding(start = 6.dp))
-                    }
                 }
-            }
-        }
-
-        if (importState.installedLoading) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                }
-            }
-        }
-
-        items(items = installed, key = { it.packageName }) { app ->
-            InstalledRow(
-                app = app,
-                checked = app.packageName in importState.selected,
-                onToggle = { viewModel.toggleImported(app.packageName) },
-            )
-        }
-
-        if (!importState.installedLoading && installed.isEmpty()) {
-            item {
-                Text(
-                    text = "没有匹配的已安装应用。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
-        if (importState.stagedApks.isNotEmpty()) {
-            item { SectionLabel("已选 APK") }
-            items(items = importState.stagedApks, key = { it.packageName }) { apk ->
-                StagedApkRow(apk = apk, onRemove = { viewModel.removeStagedApk(apk.packageName) })
             }
         }
 
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (importState.mode == ImportMode.Auto) {
-                    Button(
-                        onClick = viewModel::startAutoMatch,
-                        enabled = chosenCount > 0 && !importState.matching && !importState.importing,
-                    ) {
-                        if (importState.matching) {
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                            Text(
-                                text = "检索中 ${importState.matchProgress}",
-                                modifier = Modifier.padding(start = 6.dp),
-                            )
-                        } else {
-                            Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Text("按名称检索（$chosenCount）", modifier = Modifier.padding(start = 6.dp))
-                        }
-                    }
-                } else {
-                    Button(
-                        onClick = viewModel::confirmImport,
-                        enabled = chosenCount > 0 && !importState.importing && !importState.staging,
-                    ) {
-                        if (importState.importing) {
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                        } else {
-                            Text("直接导入（$chosenCount）")
-                        }
+                Button(
+                    onClick = viewModel::startAutoMatch,
+                    enabled = chosenCount > 0 && !importState.matching && !importState.importing,
+                ) {
+                    if (importState.matching) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                        Text(
+                            text = "检索中 ${importState.matchProgress}",
+                            modifier = Modifier.padding(start = 6.dp),
+                        )
+                    } else {
+                        Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text("按名称检索（$chosenCount）", modifier = Modifier.padding(start = 6.dp))
                     }
                 }
                 if (chosenCount > 0) {
@@ -265,7 +173,7 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
             item { ErrorSurface(message = error) }
         }
 
-        if (importState.mode == ImportMode.Auto && importState.matches.isNotEmpty()) {
+        if (importState.matches.isNotEmpty()) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     StepHeader(number = "2", title = "确认匹配")
@@ -445,20 +353,16 @@ private fun ErrorSurface(message: String) {
 }
 
 @Composable
-private fun InstalledRow(app: InstalledAppInfo, checked: Boolean, onToggle: () -> Unit) {
+private fun ChosenAppRow(app: InstalledAppInfo, onRemove: () -> Unit) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onToggle)
-            .padding(vertical = 2.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Checkbox(checked = checked, onCheckedChange = { onToggle() })
-        Column(modifier = Modifier.weight(1f).padding(start = 2.dp)) {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = app.label,
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -470,33 +374,8 @@ private fun InstalledRow(app: InstalledAppInfo, checked: Boolean, onToggle: () -
                 overflow = TextOverflow.Ellipsis,
             )
         }
-    }
-}
-
-@Composable
-private fun StagedApkRow(apk: ApkInfo, onRemove: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = apk.label,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "${apk.packageName} · ${apk.versionName ?: "—"} · 签名 ${shortDigest(apk.signatureSha256)}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
         IconButton(onClick = onRemove) {
-            Icon(Icons.Rounded.Close, contentDescription = "移除", modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.Close, contentDescription = "移除", modifier = Modifier.size(17.dp))
         }
     }
 }
@@ -515,7 +394,7 @@ private fun MatchRow(
     CatCard {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = checked, onCheckedChange = { onToggle() })
+                androidx.compose.material3.Checkbox(checked = checked, onCheckedChange = { onToggle() })
                 Column(modifier = Modifier.weight(1f).padding(start = 2.dp)) {
                     Text(
                         text = item.label,
