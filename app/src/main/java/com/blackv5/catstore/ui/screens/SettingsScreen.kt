@@ -2,6 +2,7 @@ package com.blackv5.catstore.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +47,7 @@ import com.blackv5.catstore.domain.MirrorSetting
 import com.blackv5.catstore.domain.MirrorTestResult
 import com.blackv5.catstore.ui.StoreUiState
 import com.blackv5.catstore.ui.StoreViewModel
+import com.blackv5.catstore.ui.components.CatCenterMenu
 import com.blackv5.catstore.ui.components.CatDropdownMenu
 import com.blackv5.catstore.ui.components.CatGlassScreen
 import com.blackv5.catstore.ui.components.CatMenuDivider
@@ -103,7 +105,7 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
             SettingsCard {
                 BasicComponent(
                     title = "按顺序尝试已启用的镜像",
-                    summary = "全部失败后回退直连 GitHub",
+                    summary = "全部失败后回退直连 GitHub；长按镜像行可编辑、测试或删除",
                     endActions = {
                         CatMenuPill(text = "${state.settings.mirrors.count { it.enabled }} 个启用")
                     },
@@ -187,23 +189,6 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                 BasicComponent(
                     title = "签名一致才能覆盖升级",
                     summary = "更换签名会导致所有已安装用户无法覆盖升级",
-                )
-            }
-        }
-
-        item { SettingsSectionTitle("数据") }
-        item {
-            SettingsCard {
-                BasicComponent(
-                    title = "导入 / 导出清单",
-                    summary = "清单按包名合并，重复条目自动跳过",
-                    endActions = {
-                        CatSecondaryButton(
-                            text = "打开",
-                            onClick = viewModel::openImport,
-                            compact = true,
-                        )
-                    },
                 )
             }
         }
@@ -324,73 +309,32 @@ private fun MirrorRow(
     var menuOpen by remember { mutableStateOf(false) }
     val apiCapable = mirror.template.contains("{url}")
 
-    Box {
-        BasicComponent(
-            title = mirror.name.ifBlank { "未命名镜像" },
-            summary = mirror.template,
-            endActions = {
-                MiuixSwitch(checked = mirror.enabled, onCheckedChange = onEnabledChange)
-                IconButton(onClick = { menuOpen = true }) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "更多操作",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            },
-            bottomAction = if (mirror.apiEnabled || test != null) {
-                {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(bottom = 2.dp),
-                    ) {
-                        if (mirror.apiEnabled) {
-                            CatMenuPill("API 已代理")
-                        }
-                        if (test != null) {
-                            CatMenuPill(
-                                text = test.message,
-                                color = if (test.ok) {
-                                    MaterialTheme.colorScheme.secondary
-                                } else {
-                                    MaterialTheme.colorScheme.error
-                                },
-                            )
-                        }
+    // 长按整行打开菜单：镜像行右侧不再挂「⋯」，一行只留名称、模板和启用开关，
+    // 需要编辑/测试/代理/排序/删除时按住这一行即可。
+    BasicComponent(
+        modifier = Modifier.combinedClickable(
+            onClick = {},
+            onLongClick = { menuOpen = true },
+            onLongClickLabel = "镜像设置",
+        ),
+        title = mirror.name.ifBlank { "未命名镜像" },
+        summary = mirror.template,
+        endActions = {
+            MiuixSwitch(checked = mirror.enabled, onCheckedChange = onEnabledChange)
+        },
+        bottomAction = if (mirror.apiEnabled || test != null) {
+            {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(bottom = 2.dp),
+                ) {
+                    if (mirror.apiEnabled) {
+                        CatMenuPill("API 已代理")
                     }
-                }
-            } else {
-                null
-            },
-        )
-
-        CatDropdownMenu(
-            expanded = menuOpen,
-            onDismissRequest = { menuOpen = false },
-            title = mirror.name.ifBlank { "未命名镜像" },
-            subtitle = if (mirror.enabled) "已启用" else "已停用",
-        ) {
-            CatMenuItem(
-                text = "编辑镜像",
-                icon = Icons.Rounded.Edit,
-                onClick = {
-                    menuOpen = false
-                    onEdit()
-                },
-            )
-            CatMenuItem(
-                text = "测试连接",
-                icon = Icons.Rounded.Speed,
-                onClick = {
-                    menuOpen = false
-                    onTest()
-                },
-                trailing = {
                     if (test != null) {
                         CatMenuPill(
-                            text = if (test.ok) "通" else "失败",
+                            text = test.message,
                             color = if (test.ok) {
                                 MaterialTheme.colorScheme.secondary
                             } else {
@@ -398,61 +342,99 @@ private fun MirrorRow(
                             },
                         )
                     }
-                },
-            )
-            CatMenuItem(
-                text = "代理 GitHub API",
-                icon = Icons.Rounded.Cloud,
-                enabled = apiCapable,
-                onClick = {
-                    menuOpen = false
-                    onApiToggle(!mirror.apiEnabled)
-                },
-                trailing = {
+                }
+            }
+        } else {
+            null
+        },
+    )
+
+    CatCenterMenu(
+        visible = menuOpen,
+        onDismissRequest = { menuOpen = false },
+        title = mirror.name.ifBlank { "未命名镜像" },
+        subtitle = if (mirror.enabled) "已启用" else "已停用",
+    ) {
+        CatMenuItem(
+            text = "编辑镜像",
+            icon = Icons.Rounded.Edit,
+            onClick = {
+                menuOpen = false
+                onEdit()
+            },
+        )
+        CatMenuItem(
+            text = "测试连接",
+            icon = Icons.Rounded.Speed,
+            onClick = {
+                menuOpen = false
+                onTest()
+            },
+            trailing = {
+                if (test != null) {
                     CatMenuPill(
-                        text = when {
-                            !apiCapable -> "需 {url}"
-                            mirror.apiEnabled -> "已开"
-                            else -> "关闭"
-                        },
-                        color = if (mirror.apiEnabled && apiCapable) {
+                        text = if (test.ok) "通" else "失败",
+                        color = if (test.ok) {
                             MaterialTheme.colorScheme.secondary
                         } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                            MaterialTheme.colorScheme.error
                         },
                     )
-                },
-            )
-            CatMenuDivider()
-            CatMenuItem(
-                text = "上移",
-                icon = Icons.Rounded.ArrowUpward,
-                enabled = canMoveUp,
-                onClick = {
-                    menuOpen = false
-                    onMove(-1)
-                },
-            )
-            CatMenuItem(
-                text = "下移",
-                icon = Icons.Rounded.ArrowDownward,
-                enabled = canMoveDown,
-                onClick = {
-                    menuOpen = false
-                    onMove(1)
-                },
-            )
-            CatMenuDivider()
-            CatMenuItem(
-                text = "删除镜像",
-                icon = Icons.Rounded.Delete,
-                danger = true,
-                onClick = {
-                    menuOpen = false
-                    onDelete()
-                },
-            )
-        }
+                }
+            },
+        )
+        CatMenuItem(
+            text = "代理 GitHub API",
+            icon = Icons.Rounded.Cloud,
+            enabled = apiCapable,
+            onClick = {
+                menuOpen = false
+                onApiToggle(!mirror.apiEnabled)
+            },
+            trailing = {
+                CatMenuPill(
+                    text = when {
+                        !apiCapable -> "需 {url}"
+                        mirror.apiEnabled -> "已开"
+                        else -> "关闭"
+                    },
+                    color = if (mirror.apiEnabled && apiCapable) {
+                        MaterialTheme.colorScheme.secondary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            },
+        )
+        CatMenuDivider()
+        CatMenuItem(
+            text = "上移",
+            icon = Icons.Rounded.ArrowUpward,
+            enabled = canMoveUp,
+            onClick = {
+                menuOpen = false
+                onMove(-1)
+            },
+        )
+        CatMenuItem(
+            text = "下移",
+            icon = Icons.Rounded.ArrowDownward,
+            enabled = canMoveDown,
+            onClick = {
+                menuOpen = false
+                onMove(1)
+            },
+        )
+        CatMenuDivider()
+        CatMenuItem(
+        text = "删除镜像",
+        icon = Icons.Rounded.Delete,
+        danger = true,
+        onClick = {
+            menuOpen = false
+            onDelete()
+        },
+        )
     }
 }
 

@@ -17,6 +17,9 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
@@ -41,6 +44,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.blackv5.catstore.domain.AssetIdentity
+import com.blackv5.catstore.domain.PinState
 import com.blackv5.catstore.domain.ReleaseAsset
 import com.blackv5.catstore.domain.ReleaseInfo
 import com.blackv5.catstore.domain.TrackedApp
@@ -58,6 +62,7 @@ import com.blackv5.catstore.ui.components.CatGlassScreen
 import com.blackv5.catstore.ui.components.CatMarkdown
 import com.blackv5.catstore.ui.components.CatMenuDivider
 import com.blackv5.catstore.ui.components.CatMenuItem
+import com.blackv5.catstore.ui.components.CatMenuPill
 import com.blackv5.catstore.ui.components.CatOverlayHeader
 import com.blackv5.catstore.ui.components.CatPrimaryButton
 import com.blackv5.catstore.ui.components.CatSecondaryIconButton
@@ -147,6 +152,13 @@ fun DetailScreen(
                     onUpdate = { detail.tracked?.let(viewModel::updateApp) },
                     onPickAsset = { detail.tracked?.let(viewModel::openAssetPicker) },
                     onUnlock = { detail.tracked?.let(viewModel::toggleLock) },
+                    onSkipVersion = { detail.tracked?.let(viewModel::skipVersion) },
+                    onClearSkip = { detail.tracked?.let(viewModel::clearSkippedVersion) },
+                    onToggleFallback = {
+                        detail.tracked?.let {
+                            viewModel.setFallbackToOlderReleases(it, !it.fallbackToOlderReleases)
+                        }
+                    },
                     onUninstall = { detail.tracked?.let { viewModel.uninstall(it.packageName) } },
                     onRemove = { detail.tracked?.let { viewModel.removeApp(it.packageName) } },
                     openUrl = { viewModel.openRepo(detail.summary.owner, detail.summary.name) },
@@ -199,6 +211,9 @@ private fun HeroCard(
     onUpdate: () -> Unit,
     onPickAsset: () -> Unit,
     onUnlock: () -> Unit,
+    onSkipVersion: () -> Unit,
+    onClearSkip: () -> Unit,
+    onToggleFallback: () -> Unit,
     onUninstall: () -> Unit,
     onRemove: () -> Unit,
     openUrl: () -> Unit,
@@ -282,6 +297,44 @@ private fun HeroCard(
                                     onUnlock()
                                 },
                             )
+                            CatMenuItem(
+                                text = "变体缺失时回退旧版本",
+                                icon = Icons.Rounded.History,
+                                onClick = {
+                                    menuOpen = false
+                                    onToggleFallback()
+                                },
+                                trailing = {
+                                    CatMenuPill(
+                                        text = if (tracked.fallbackToOlderReleases) "开" else "关",
+                                        color = if (tracked.fallbackToOlderReleases) {
+                                            MaterialTheme.colorScheme.secondary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                    )
+                                },
+                            )
+                        }
+                        if (tracked.updateAvailable && tracked.latestTag != null) {
+                            CatMenuItem(
+                                text = "跳过 ${tracked.latestTag}",
+                                icon = Icons.Rounded.VisibilityOff,
+                                onClick = {
+                                    menuOpen = false
+                                    onSkipVersion()
+                                },
+                            )
+                        }
+                        if (tracked.skippedReleaseTag != null) {
+                            CatMenuItem(
+                                text = "恢复提示 ${tracked.skippedReleaseTag}",
+                                icon = Icons.Rounded.Visibility,
+                                onClick = {
+                                    menuOpen = false
+                                    onClearSkip()
+                                },
+                            )
                         }
                         CatMenuDivider()
                         if (tracked.isInstalled) {
@@ -338,6 +391,12 @@ private fun HeroCard(
                                         "跟随最新 Release"
                                     },
                                 )
+                                when (tracked.pinState) {
+                                    PinState.STALE -> append("  ·  变体已下线")
+                                    PinState.MISSING -> append("  ·  锁定文件缺失")
+                                    else -> Unit
+                                }
+                                tracked.skippedReleaseTag?.let { append("  ·  已跳过 $it") }
                                 append("  ·  签名 ")
                                 append(shortDigest(tracked.signatureSha256))
                             },

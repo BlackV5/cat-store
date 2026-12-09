@@ -39,8 +39,8 @@ import com.blackv5.catstore.ui.StoreUiState
 import com.blackv5.catstore.ui.StoreViewModel
 
 /**
- * 全屏选择已安装应用。每行都带应用图标，已经入库的条目置灰不可再选，
- * 顶部还能一键只看未导入的，避免重复导入混在同一串列表里。
+ * 全屏选择已安装应用。每行都带应用图标；已经入库的条目以「已勾选 + 已是库中」显示，
+ * 但置灰不可点（重复导入没有意义），顶部可一键只看未导入的。
  */
 @Composable
 fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
@@ -71,7 +71,7 @@ fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                         )
                         Text(
                             text = if (libraryCount > 0) {
-                                "已选 ${importState.pickerDraft.size} 个 · 已入库 $libraryCount 个不可选"
+                                "已选 ${importState.pickerDraft.size} 个 · 另有 $libraryCount 个已入库（已勾选）"
                             } else {
                                 "已选 ${importState.pickerDraft.size} 个 · 共 ${importState.installedApps.size} 个"
                             },
@@ -142,7 +142,9 @@ fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                     LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
                         items(items = visible, key = { it.packageName }) { app ->
                             val inLibrary = app.packageName in libraryPackages
-                            val checked = app.packageName in importState.pickerDraft
+                            // 已经在库里的条目直接显示成勾选状态：用户一眼能看出哪些导过了，
+                            // 又因为没有可导入的东西，保持置灰不可点。
+                            val checked = inLibrary || app.packageName in importState.pickerDraft
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()

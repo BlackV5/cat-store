@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.blackv5.catstore.domain.PinState
 import com.blackv5.catstore.domain.TrackedApp
 import com.blackv5.catstore.ui.DownloadView
 import com.blackv5.catstore.ui.MainTab
@@ -102,11 +103,6 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                 title = "Cat Store",
                 subtitle = "从 GitHub 安装并跟踪你的 Android 应用",
             ) {
-                CatSecondaryIconButton(
-                    icon = Icons.Rounded.FileDownload,
-                    contentDescription = "导入应用",
-                    onClick = viewModel::openImport,
-                )
                 Box {
                     CatSecondaryIconButton(
                         icon = Icons.Rounded.MoreVert,
@@ -180,20 +176,27 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                     title = "应用库还是空的",
                     body = "导入本机已安装的应用，或从「发现」里搜索仓库后安装。",
                     action = {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        // 三个入口宽度一致，不要因为文案长短变成三级台阶。
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
                             CatPrimaryButton(
                                 text = "导入应用",
                                 onClick = viewModel::openImport,
                                 icon = Icons.Rounded.FileDownload,
+                                modifier = Modifier.width(CatEmptyButtonWidth),
                             )
                             CatSecondaryButton(
                                 text = "去发现应用",
                                 onClick = { viewModel.selectTab(MainTab.Discover) },
+                                modifier = Modifier.width(CatEmptyButtonWidth),
                             )
                             CatTextButton(
                                 text = "从清单恢复",
                                 onClick = { openManifest.launch(arrayOf("*/*")) },
                                 icon = Icons.Rounded.Upload,
+                                modifier = Modifier.width(CatEmptyButtonWidth),
                             )
                         }
                     },
@@ -208,7 +211,6 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         pending = pending.size,
                         checking = state.checking,
                         onCheck = { viewModel.checkUpdates() },
-                        onImport = viewModel::openImport,
                         onPending = viewModel::openImport,
                     )
                 }
@@ -293,8 +295,8 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
 }
 
 /**
- * 概览与操作入口：数字只用来了解规模，操作固定为「检查更新」「导入应用」，
- * 清单的导入 / 导出放在下面一行安静档，方便卸载重装后一键恢复列表。
+ * 概览与操作入口：数字只用来了解规模，操作只留「检查更新」一个；
+ * 导入 / 导出 / 恢复全部收在右上角「⋯」菜单里，避免同一件事在页面上出现三遍。
  */
 @Composable
 private fun OverviewCard(
@@ -303,7 +305,6 @@ private fun OverviewCard(
     pending: Int,
     checking: Boolean,
     onCheck: () -> Unit,
-    onImport: () -> Unit,
     onPending: () -> Unit,
 ) {
     CatCard {
@@ -335,24 +336,13 @@ private fun OverviewCard(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
             )
 
-            Row(
+            CatPrimaryButton(
+                text = "检查更新",
+                onClick = onCheck,
+                loading = checking,
+                icon = Icons.Rounded.Refresh,
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                CatPrimaryButton(
-                    text = "检查更新",
-                    onClick = onCheck,
-                    loading = checking,
-                    icon = Icons.Rounded.Refresh,
-                    modifier = Modifier.weight(1f),
-                )
-                CatSecondaryButton(
-                    text = "导入应用",
-                    onClick = onImport,
-                    icon = Icons.Rounded.FileDownload,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            )
         }
     }
 }
@@ -433,7 +423,12 @@ private fun LibraryCard(
                     }
 
                     is DownloadView.Failed -> {
-                        CatPrimaryButton(text = "重试", onClick = onUpdate, compact = true)
+                        CatPrimaryButton(
+                            text = "重试",
+                            onClick = onUpdate,
+                            compact = true,
+                            modifier = Modifier.width(CatCardActionWidth),
+                        )
                     }
 
                     else -> {
@@ -442,18 +437,21 @@ private fun LibraryCard(
                                 text = "更新",
                                 onClick = onUpdate,
                                 compact = true,
+                                modifier = Modifier.width(CatCardActionWidth),
                             )
 
                             app.isInstalled -> CatSecondaryButton(
                                 text = "打开",
                                 onClick = onOpen,
                                 compact = true,
+                                modifier = Modifier.width(CatCardActionWidth),
                             )
 
                             else -> CatPrimaryButton(
                                 text = "安装",
                                 onClick = onUpdate,
                                 compact = true,
+                                modifier = Modifier.width(CatCardActionWidth),
                             )
                         }
                     }
@@ -545,6 +543,10 @@ private fun LibraryCard(
     }
 }
 
+/** 空态三个入口的统一宽度，也是卡片右侧动作按钮的最小宽度。 */
+private val CatEmptyButtonWidth = 196.dp
+private val CatCardActionWidth = 76.dp
+
 /**
  * 版本状态只有一行：可更新时显示「旧 → 新」，否则显示已安装版本或「未安装」。
  * 目标版本优先取 APK 文件里的真实 versionName（[TrackedApp.latestVersion]）。
@@ -556,9 +558,21 @@ private fun VersionLine(app: TrackedApp, modifier: Modifier = Modifier) {
     val text: String
     val color: Color
     when {
-        app.pinMissing -> {
+        app.pinState == PinState.MISSING -> {
             text = "锁定文件在最新版本中缺失"
             color = MaterialTheme.colorScheme.error
+        }
+
+        // 变体下线时自动兜底选的文件已经不是用户锁的那个，必须说出来，
+        // 否则「已是最新」会把「被停在旧版本上」伪装成正常状态。
+        app.pinState == PinState.STALE -> {
+            text = if (target != null) "锁定变体已下线 · 最新 $target" else "锁定变体已下线"
+            color = MaterialTheme.colorScheme.error
+        }
+
+        app.skippedReleaseTag != null && !app.updateAvailable -> {
+            text = "已跳过 ${app.skippedReleaseTag}"
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         }
 
         app.updateAvailable -> {
