@@ -157,8 +157,9 @@ object UpdateResolver {
                 return UpdateResolution.Target(
                     tag = release.tag,
                     publishedAt = release.publishedAt,
+                    prerelease = release.prerelease,
                     asset = asset,
-                    isUpdate = isUpdate(app, release.tag, release.publishedAt, asset),
+                    isUpdate = isUpdate(app, release, asset),
                 )
             }
             return UpdateResolution.PinMissing(pin.assetName)
@@ -169,8 +170,9 @@ object UpdateResolver {
             return UpdateResolution.Target(
                 tag = release.tag,
                 publishedAt = release.publishedAt,
+                prerelease = release.prerelease,
                 asset = asset,
-                isUpdate = isUpdate(app, release.tag, release.publishedAt, asset),
+                isUpdate = isUpdate(app, release, asset),
             )
         }
         return UpdateResolution.NoCompatibleAsset
@@ -192,17 +194,23 @@ object UpdateResolver {
     }
 
     /**
-     * Whether [asset] from release [tag] is newer than what the device currently runs.
+     * Whether [asset] from [release] is newer than what the device currently runs.
      *
-     * The comparison uses every version signal available: the GitHub tag, the version embedded in
-     * the asset name, and the version name the package manager reports. Relying on the tag alone
-     * misjudges repos that tag with dates or `release-` prefixes, and relying on the stored tag
-     * alone breaks as soon as the app is updated outside Cat Store.
+     * 版本比较的优先级：
+     * 1. 能解析出「已安装版本」和「候选版本」时，只比数字，时间戳不参与；
+     * 2. 版本相同：仅当 tag 相同且文件 digest 变化（同版本重传）才算更新。
+     *    预发布 Release 与已安装的同一版本号不再当成更新 —— 否则打开「包含预发布版本」
+     *    之后，`2.0.0-beta` 会一直提示覆盖已装的 `2.0.0`；
+     * 3. 解析不出来时退回 tag 相同性 + 发布时间，避免拿日期 tag 当版本比较。
      */
+    fun isUpdate(app: TrackedApp, release: ReleaseInfo, asset: ReleaseAsset): Boolean =
+        isUpdate(app, release.tag, release.publishedAt, release.prerelease, asset)
+
     fun isUpdate(
         app: TrackedApp,
         tag: String,
         publishedAt: Long?,
+        prerelease: Boolean,
         asset: ReleaseAsset,
     ): Boolean {
         val neverInstalled = app.installedVersionCode <= 0L &&
@@ -211,27 +219,26 @@ object UpdateResolver {
         if (neverInstalled) return true
 
         val current = VersionMath.highest(listOf(app.installedTag, app.installedVersionName))
-        val candidate = VersionMath.highest(listOf(tag, VersionMath.versionFromName(asset.name)))
+        val candidate = VersionMath.pickVersion(tag, asset.name)
 
         if (candidate != null && current != null) {
             val delta = VersionMath.compare(candidate, current)
-            if (delta > 0) return true
-            if (delta < 0) return false
-            // Same version: only re-offer when the published file itself was replaced.
+            if (delta != 0) return delta > 0
+            // 版本号相同：不再用「digest 不同」推断出新版本，除非确实是同一个 tag 重传的文件。
+            if (prerelease) return false
+            if (!VersionMath.tagsEqual(tag, app.installedTag)) return false
             return digestChanged(app, asset)
         }
 
         if (candidate == null) {
-            // No usable version on the release side: fall back to the recorded tag, then to time.
-            if (digestChanged(app, asset)) return true
-            if (!VersionMath.tagsEqual(tag, app.installedTag)) {
-                val installedAt = app.installedPublishedAt
-                return installedAt == null || (publishedAt != null && publishedAt > installedAt)
-            }
-            return false
+            // 两侧都没有可用版本号：tag 相同就靠 digest，不同再看发布时间。
+            if (VersionMath.tagsEqual(tag, app.installedTag)) return digestChanged(app, asset)
+            if (prerelease && VersionMath.tagsEqual(tag, app.installedVersionName)) return false
+            val installedAt = app.installedPublishedAt
+            return installedAt == null || (publishedAt != null && publishedAt > installedAt)
         }
 
-        // A comparable candidate but no comparable installed version: trust publish time first.
+        // 有候选版本但没有可比较的已装版本：先看发布时间，其次看 digest / tag。
         val installedAt = app.installedPublishedAt
         if (installedAt != null && publishedAt != null) return publishedAt > installedAt
         return digestChanged(app, asset) || !VersionMath.tagsEqual(tag, app.installedTag)

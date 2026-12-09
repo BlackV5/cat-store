@@ -1,8 +1,13 @@
 package com.blackv5.catstore.domain
 
 /**
- * Small, deterministic version comparison used for release tags. It intentionally does not try
- * to be a full semver library: it only needs to answer "is the candidate newer than installed".
+ * Small, deterministic version comparison used for release tags and asset names. It intentionally
+ * does not try to be a full semver library: it only needs to answer "is the candidate newer than
+ * installed" without inventing a version that does not exist.
+ *
+ * Assumption/constraint: GitHub gives no versionName before the APK is downloaded, so the only
+ * pre-download signals are the tag and the asset file name. Both are treated as *hints*: the real
+ * version always comes from the APK itself once the file is on disk (see ApkInspector).
  */
 object VersionMath {
     private val PREFIX = Regex(
@@ -11,8 +16,28 @@ object VersionMath {
     )
     private val CALVER = Regex("""^((?:19|20)\d{2})-(\d{1,2})-(\d{1,2})(.*)$""")
 
-    /** `app-1.4.2-arm64-v8a.apk` -> `1.4.2`. Requires at least one separator so build ids are skipped. */
-    private val VERSION_IN_NAME = Regex("""(?<![\d.])(\d+(?:[._]\d+){1,3})(?![\d])""")
+    /** ABI / 架构标记，必须先抠掉，否则 `arm64-v8a` 里的 8 会被当成版本。 */
+    private val ABI_NOISE = Regex(
+        """(?i)(arm64-v8a|armeabi-v7a|aarch64|arm64|armeabi|x86_64|x86|universal|nodpi|noarch)""",
+    )
+
+    /** `1080p`、`2k`、`4k`、`240dpi` 这类分辨率/密度标记不是版本。 */
+    private val RESOLUTION_NOISE = Regex("""(?i)(\d{3,4}[pPK])|(\d{2,3}\s?dpi)""")
+
+    /** `20240101`、`2024-01-01`、`2024.01.01` 是日期戳，把它们从候选里排除。 */
+    private val DATE_NOISE = Regex("""(?<!\d)((?:19|20)\d{6}|(?:19|20)\d{2}[-_.]\d{1,2}[-_.]\d{1,2})(?!\d)""")
+
+    /**
+     * 文件名里的版本号：只接受「点/下划线分段」的数字串（至少两段），可以带 `-beta.1` 之类的
+     * 预发布后缀。单段数字（`1`、`2024`、`1080`）一律不当版本，这是 piliplus、OMniDownload
+     * 这类命名的误判来源。
+     */
+    private val DOTTED = Regex(
+        """(?<![\d.])(\d{1,3}(?:[._]\d{1,3}){1,3})(-[A-Za-z][\w.]*)?(?![\d.])""",
+    )
+
+    /** `v2`、`_v12` 这种只有主版本的写法，作为最后兜底。 */
+    private val SINGLE = Regex("""(?i)(?<![a-z0-9])v(\d{1,2})(?![\d])""")
 
     fun normalize(raw: String?): String {
         if (raw.isNullOrBlank()) return ""
@@ -24,6 +49,24 @@ object VersionMath {
             value = "${match.groupValues[1]}.${match.groupValues[2]}.${match.groupValues[3]}${match.groupValues[4]}"
         }
         return value
+    }
+
+    /**
+     * A tag is only trusted as a version when it really looks like one. Date-stamped tags such as
+     * `20240101` parse as a huge number and would always beat the real version from the file name,
+     * which is exactly the `piliplus` / `OMniDownload` failure mode.
+     */
+    fun isVersionLike(raw: String?): Boolean {
+        val value = normalize(raw)
+        if (value.isEmpty()) return false
+        val core = value.substringBefore('-')
+        val parts = core.split('.', '_')
+        if (parts.isEmpty() || parts.size > 4) return false
+        val numbers = parts.map { it.toIntOrNull() ?: return false }
+        // 首段 >= 100 基本可以确定是年份或构建号，而不是主版本号。
+        if (numbers[0] >= 100) return false
+        if (numbers.size == 1) return numbers[0] < 100
+        return numbers.drop(1).all { it <= 9999 }
     }
 
     fun compare(a: String?, b: String?): Int {
@@ -51,23 +94,44 @@ object VersionMath {
         return compare(candidate, current) > 0
     }
 
-    fun isComparable(raw: String?): Boolean = parse(normalize(raw).lowercase()) != null
+    fun isComparable(raw: String?): Boolean {
+        val value = normalize(raw)
+        return value.isNotEmpty() && parse(value.lowercase()) != null
+    }
 
-    /** The version a release tag carries, or `null` when the tag is not a number sequence. */
-    fun tagVersion(tag: String?): String? =
-        normalize(tag).takeIf { it.isNotBlank() && isComparable(it) }
+    /** The version a release tag carries, or `null` when the tag is not a version. */
+    fun tagVersion(tag: String?): String? {
+        if (tag.isNullOrBlank()) return null
+        val value = normalize(tag)
+        return value.takeIf { isVersionLike(it) && isComparable(it) }
+    }
 
     /**
-     * The version embedded in an asset file name. Release assets often carry the version even when
-     * the tag does not (nightly builds, date-stamped tags), and this is the only signal available
-     * before the APK is downloaded.
+     * The version embedded in an asset file name.
+     *
+     * Only dot-separated numbers are accepted, after stripping ABI, resolution and date noise.
+     * Anything else falls through to `null` so the caller can fall back to publish time instead of
+     * comparing against a made-up number.
      */
     fun versionFromName(name: String?): String? {
         if (name.isNullOrBlank()) return null
-        val base = name.substringBeforeLast('.')
-        val match = VERSION_IN_NAME.find(base)?.groupValues?.getOrNull(1) ?: return null
-        return normalize(match.replace('_', '.')).takeIf { isComparable(it) }
+        val base = name.substringBeforeLast('.').ifEmpty { name }
+        val cleaned = base
+            .replace(ABI_NOISE, " ")
+            .replace(RESOLUTION_NOISE, " ")
+            .replace(DATE_NOISE, " ")
+        DOTTED.findAll(cleaned).forEach { match ->
+            val token = match.groupValues[1] + match.groupValues[2]
+            acceptToken(token)?.let { return it }
+        }
+        return SINGLE.find(cleaned)?.groupValues?.getOrNull(1)?.let { single ->
+            normalize(single).takeIf { isComparable(it) }
+        }
     }
+
+    /** Best known version for a release: the tag first (it is authored), the file name second. */
+    fun pickVersion(tag: String?, assetName: String?): String? =
+        tagVersion(tag) ?: versionFromName(assetName)
 
     /** Highest of the candidates that can actually be parsed; unparsable values are ignored. */
     fun highest(values: List<String?>): String? = values
@@ -78,6 +142,18 @@ object VersionMath {
         val left = normalize(a).lowercase()
         val right = normalize(b).lowercase()
         return left.isNotEmpty() && left == right
+    }
+
+    private fun acceptToken(raw: String): String? {
+        val value = normalize(raw)
+        if (value.isEmpty()) return null
+        val core = value.substringBefore('-')
+        val parts = core.split('.', '_')
+        if (parts.size < 2 || parts.size > 4) return null
+        val numbers = parts.map { it.toIntOrNull() ?: return null }
+        if (numbers[0] >= 100) return null
+        if (numbers.drop(1).any { it > 9999 }) return null
+        return value.takeIf { isComparable(it) }
     }
 
     private data class Parsed(val numbers: List<Long>, val preRelease: String?)

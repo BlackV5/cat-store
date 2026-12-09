@@ -226,22 +226,41 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                 val includePre = base.includePrerelease || graph.settings.current.includePrerelease
                 when (val resolution = UpdateResolver.resolve(base, releases, graph.deviceAbis, includePre)) {
                     is UpdateResolution.Target -> {
-                        if (local != null && !resolution.isUpdate) {
-                            graph.library.update(base.packageName) { current ->
-                                current.copy(
+                        // 本地已有这个安装包就直接拿来用（并读文件里的真实版本），不再重复下载。
+                        val payload = graph.downloader.cached(resolution.asset, base.owner, base.repo)
+                        val archive = payload?.let { withContext(Dispatchers.IO) { graph.inspector.inspect(it) } }
+
+                        val needInstall = when {
+                            local == null -> true
+                            archive != null -> archive.versionCode > local.versionCode
+                            else -> resolution.isUpdate
+                        }
+
+                        if (!needInstall) {
+                            val version = archive?.versionName
+                                ?: VersionMath.pickVersion(resolution.tag, resolution.asset.name)
+                                ?: local?.versionName
+                            graph.library.update(base.packageName) {
+                                it.copy(
                                     latestTag = resolution.tag,
                                     latestAssetName = resolution.asset.name,
                                     latestPublishedAt = resolution.publishedAt,
+                                    latestVersionName = archive?.versionName,
                                     updateAvailable = false,
                                     lastError = null,
                                     lastCheckedAt = System.currentTimeMillis(),
                                 )
                             }
-                            val currentVersion = base.currentVersion
-                                ?: VersionMath.normalize(resolution.tag)
-                            postMessage("${base.displayName} 已是最新版本 $currentVersion")
+                            postMessage(
+                                if (version != null) {
+                                    "${base.displayName} 已是最新版本 $version"
+                                } else {
+                                    "${base.displayName} 已是最新版本"
+                                },
+                            )
                             return@launch
                         }
+
                         launchInstall(
                             InstallPlan(
                                 key = base.packageName,
@@ -253,7 +272,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                                 lock = base.pin != null,
                                 existing = base,
                                 iconUrl = base.iconUrl,
-                                payload = null,
+                                payload = payload,
                             ),
                         )
                     }
@@ -374,7 +393,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                     lastError = null,
                     // 锁定到哪个版本就按哪个版本判定，别等下一次检查才显示「可更新」。
                     updateAvailable = installed != null &&
-                        UpdateResolver.isUpdate(reconciled, release.tag, release.publishedAt, asset),
+                        UpdateResolver.isUpdate(reconciled, release, asset),
                     lastCheckedAt = System.currentTimeMillis(),
                 )
             }
@@ -448,7 +467,8 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                 lock = lock,
                 existing = existing,
                 iconUrl = detail.summary.avatarUrl,
-                payload = null,
+                // 之前下过的同一个文件直接复用，避免在详情页重复下载。
+                payload = graph.downloader.cached(asset, detail.summary.owner, detail.summary.name),
             ),
         )
     }
@@ -1042,12 +1062,19 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             val includePre = app.includePrerelease || graph.settings.current.includePrerelease
             when (val resolution = UpdateResolver.resolve(base, releases, graph.deviceAbis, includePre)) {
                 is UpdateResolution.Target -> {
+                    // 本地还留着这个安装包时，用它内部真实的 versionName/versionCode 修正判定：
+                    // 文件名与 tag 都可能与真实版本不一致（piliplus、日期型 tag 等）。
+                    val cached = graph.downloader.cached(resolution.asset, app.owner, app.repo)
+                    val cachedInfo = cached?.let { withContext(Dispatchers.IO) { graph.inspector.inspect(it) } }
+                    val alreadyHaveFile = cachedInfo != null && local != null &&
+                        cachedInfo.versionCode <= local.versionCode
                     graph.library.update(app.packageName) { current ->
                         current.copy(
                             latestTag = resolution.tag,
                             latestAssetName = resolution.asset.name,
                             latestPublishedAt = resolution.publishedAt,
-                            updateAvailable = installed && resolution.isUpdate,
+                            latestVersionName = cachedInfo?.versionName,
+                            updateAvailable = installed && resolution.isUpdate && !alreadyHaveFile,
                             pinMissing = false,
                             lastError = null,
                             lastCheckedAt = System.currentTimeMillis(),
@@ -1106,6 +1133,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         }
 
         val initial = if (plan.payload != null) {
+            // 本地已有安装包：直接从「安装」开始，不再走下载态。
             DownloadView.Installing(plan.asset.name)
         } else {
             DownloadView.Running(
@@ -1144,6 +1172,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
 
                 setDownload(plan.key, DownloadView.Installing(plan.asset.name))
                 val payloadFile: File = payload ?: throw IllegalStateException("没有可安装的文件")
+                // 安装前的版本一律以文件内部的 versionName/versionCode 为准。
                 val archive = graph.inspector.inspect(payloadFile)
                     ?: throw IllegalStateException("APK 无法解析，文件可能已损坏")
 
@@ -1208,6 +1237,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                     latestTag = plan.tag,
                     latestAssetName = plan.asset.name,
                     latestPublishedAt = plan.publishedAt,
+                    latestVersionName = archive.versionName,
                     updateAvailable = !confirmed,
                     pinMissing = false,
                     lastError = if (confirmed) null else "安装结果未确认，请重新检查更新",
@@ -1222,16 +1252,15 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                     clearDownload(plan.key)
                     postMessage("安装已提交，但系统还未确认新版本，请稍后重新检查更新")
                 }
-                payloadFile.delete()
+                // 安装包留在缓存里：同一版本要重装、或卸载后再装，都不用重新下载。
                 payload = null
                 delay(2200)
                 clearDownload(plan.key)
             } catch (e: CancellationException) {
-                payload?.let { graph.importer.discard(it) }
                 clearDownload(plan.key)
                 throw e
             } catch (t: Throwable) {
-                payload?.let { graph.importer.discard(it) }
+                // 已经下载好的包保留，重试时直接复用；只有下载中途的临时文件会被丢弃。
                 setDownload(plan.key, DownloadView.Failed(plan.asset.name, userMessage(t)))
             } finally {
                 installJobs.remove(plan.key)

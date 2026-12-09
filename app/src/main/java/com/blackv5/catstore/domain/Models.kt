@@ -38,6 +38,11 @@ data class TrackedApp(
     val latestTag: String? = null,
     val latestAssetName: String? = null,
     val latestPublishedAt: Long? = null,
+    /**
+     * 最新版本的显示值。下载过 APK 之后这里存的是文件里真实的 versionName，
+     * 只有还没下载过才退回 tag / 文件名的推断值。
+     */
+    val latestVersionName: String? = null,
     val updateAvailable: Boolean = false,
     val pinMissing: Boolean = false,
     val lastError: String? = null,
@@ -51,6 +56,11 @@ data class TrackedApp(
     /** Best known version of the installed build, for display and comparison. */
     val currentVersion: String?
         get() = installedVersionName?.takeIf { it.isNotBlank() } ?: installedTag
+
+    /** Best known version of the newest release: real APK version first, inferred value second. */
+    val latestVersion: String?
+        get() = latestVersionName?.takeIf { it.isNotBlank() }
+            ?: VersionMath.pickVersion(latestTag, latestAssetName)
 
     /**
      * Adopts what the package manager reports. The library stores the tag we installed from, which
@@ -223,6 +233,7 @@ sealed interface UpdateResolution {
         val publishedAt: Long?,
         val asset: ReleaseAsset,
         val isUpdate: Boolean,
+        val prerelease: Boolean = false,
     ) : UpdateResolution
 
     data class PinMissing(val expectedName: String) : UpdateResolution

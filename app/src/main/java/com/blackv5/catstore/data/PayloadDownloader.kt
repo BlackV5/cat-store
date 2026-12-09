@@ -24,6 +24,9 @@ class DownloadException(message: String) : Exception(message)
  * Downloads a release asset into a neutral `.bin` staging file. The app never creates an `.apk`
  * file on disk; PackageInstaller consumes the bytes directly, so environments that transform
  * files by extension cannot corrupt the payload.
+ *
+ * 缓存：同一个 asset 只保留一份文件（文件名里带 digest 前 12 位），下载前先查本地。
+ * 这样「下载完没装成」「装完又卸载了」都能直接复用，不用重新下一遍几十兆。
  */
 class PayloadDownloader(private val context: Context) {
     private val client = OkHttpClient.Builder()
@@ -37,6 +40,17 @@ class PayloadDownloader(private val context: Context) {
     private val directory: File
         get() = File(context.filesDir, "payloads").apply { mkdirs() }
 
+    /** 已下载且大小对得上的安装包；不存在或大小不符时返回 null。 */
+    fun cached(asset: ReleaseAsset, owner: String, repo: String): File? {
+        val file = cacheTarget(asset, owner, repo)
+        if (!file.isFile) return null
+        if (asset.size > 0L && file.length() != asset.size) {
+            runCatching { file.delete() }
+            return null
+        }
+        return file
+    }
+
     suspend fun download(
         asset: ReleaseAsset,
         owner: String,
@@ -45,6 +59,13 @@ class PayloadDownloader(private val context: Context) {
         mirrors: List<MirrorSetting>,
         onProgress: (DownloadProgress) -> Unit,
     ): DownloadedPayload = withContext(Dispatchers.IO) {
+        val cachedFile = cached(asset, owner, repo)
+        if (cachedFile != null) {
+            val total = asset.size.takeIf { it > 0L }
+            onProgress(DownloadProgress(total ?: cachedFile.length(), total, "本地已有安装包"))
+            return@withContext DownloadedPayload(cachedFile, digestHex(asset), "本地缓存")
+        }
+
         val candidates = MirrorResolver.candidates(
             assetUrl = asset.downloadUrl,
             owner = owner,
@@ -61,17 +82,18 @@ class PayloadDownloader(private val context: Context) {
                 onProgress(DownloadProgress(0L, asset.size.takeIf { it > 0L }, candidate.label))
                 val file = fetch(candidate.url, candidate.label, asset.size, onProgress)
                 val hash = sha256(file)
-                val expected = asset.digest?.removePrefix("sha256:")?.lowercase()
-                if (expected != null && expected != hash) {
+                val expected = digestHex(asset)
+                if (expected != null && !expected.equals(hash, ignoreCase = true)) {
                     file.delete()
                     throw IOException("SHA-256 校验失败")
                 }
-                val finalFile = File(directory, finalName(owner, repo, asset.name))
+                val finalFile = cacheTarget(asset, owner, repo)
                 if (finalFile.exists()) finalFile.delete()
                 if (!file.renameTo(finalFile)) {
                     file.copyTo(finalFile, overwrite = true)
                     file.delete()
                 }
+                pruneCache(keep = finalFile)
                 return@withContext DownloadedPayload(finalFile, hash, candidate.label)
             } catch (e: CancellationException) {
                 throw e
@@ -186,9 +208,39 @@ class PayloadDownloader(private val context: Context) {
         return null
     }
 
-    private fun finalName(owner: String, repo: String, assetName: String): String {
-        val base = assetName.substringBeforeLast('.').ifBlank { assetName }
-        return "${safe(owner)}_${safe(repo)}_${safe(base)}_${System.currentTimeMillis()}.bin"
+    /**
+     * 缓存文件名固定包含 owner/repo/文件基名与版本标识，同一个 asset 每次都指向同一个文件，
+     * 因此「已经下载过」可以直接判定，不需要再问用户。
+     */
+    private fun cacheTarget(asset: ReleaseAsset, owner: String, repo: String): File {
+        val base = asset.name.substringBeforeLast('.').ifBlank { asset.name }
+        val identity = digestHex(asset)?.take(12)
+            ?: textHash("${asset.id}:${asset.size}:${asset.name}").take(10)
+        return File(directory, "${safe(owner)}_${safe(repo)}_${safe(base)}_$identity.bin")
+    }
+
+    /** 没有 digest 的 asset 用 id/size/name 派生一个稳定的短标识，只用于命名，不做完整性校验。 */
+    private fun textHash(value: String): String =
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(value.toByteArray())
+            .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+
+    private fun digestHex(asset: ReleaseAsset): String? =
+        asset.digest?.removePrefix("sha256:")?.lowercase()?.takeIf { it.length >= 16 }
+
+    /** 安装包会一直留着复用，只按「最多 6 份 / 14 天」回收，避免占掉太多空间。 */
+    private fun pruneCache(keep: File?) {
+        runCatching {
+            val files = directory.listFiles()?.filter { it.extension == "bin" || it.name.endsWith(".bin") }
+                ?: return
+            val cutoff = System.currentTimeMillis() - CACHE_MAX_AGE_MS
+            files.filter { it.lastModified() < cutoff && it.name != keep?.name }
+                .forEach { it.delete() }
+            val remaining = directory.listFiles()?.filter { it.name.endsWith(".bin") }
+                ?.sortedByDescending { it.lastModified() }
+                ?: return
+            remaining.drop(CACHE_KEEP).forEach { if (it.name != keep?.name) it.delete() }
+        }
     }
 
     private fun safe(value: String): String =
@@ -213,5 +265,9 @@ class PayloadDownloader(private val context: Context) {
     private companion object {
         const val BUFFER_SIZE = 64 * 1024
         const val PROGRESS_INTERVAL_MS = 120L
+
+        /** 缓存里最多留 6 份安装包，超过 14 天的直接回收。 */
+        const val CACHE_KEEP = 6
+        const val CACHE_MAX_AGE_MS = 14L * 24L * 60L * 60L * 1000L
     }
 }
