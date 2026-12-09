@@ -26,7 +26,10 @@ object AssetIdentity {
         val masked = mutableListOf<Pair<String, String>>()
         ABI_TOKENS.forEachIndexed { index, token ->
             if (value.contains(token)) {
-                val placeholder = "\u0001$index\u0002"
+                // 占位符里不能出现数字：下面的 DIGITS 会把数字一并换成 `#`，
+                // 占位符就被改写、还原不回来，ABI 会悄悄丢掉（arm64 与 x86 撞成同一个 key）。
+                // 用字母做占位符，`arm64-v8a` 与 `x86_64` 才能各自保留。
+                val placeholder = "\u0001${('a' + index)}\u0002"
                 value = value.replace(token, placeholder)
                 masked += token to placeholder
             }
@@ -153,47 +156,59 @@ object UpdateResolver {
         if (usable.isEmpty()) return UpdateResolution.NoRelease
 
         val pin = app.pin
-        if (pin != null) {
-            val key = pin.effectiveKey()
-            for (release in usable) {
-                val asset = pickPinned(release.assets, pin, key) ?: continue
+        // 有锁定且没开「回退旧版本」时只看最新 Release：变体在新版里没了就要如实报出来，
+        // 而不是悄悄退到还在提供它的那个老版本、让界面一直显示「已是最新」。
+        val candidates = if (pin != null && !app.fallbackToOlderReleases) usable.take(1) else usable
+
+        for (release in candidates) {
+            val compatible = release.assets.filter { AssetPicker.isCompatible(it.name, deviceAbis) }
+            if (compatible.isEmpty()) continue
+
+            if (pin == null) {
+                val asset = AssetPicker.pick(compatible, deviceAbis) ?: continue
                 return UpdateResolution.Target(
                     tag = release.tag,
                     publishedAt = release.publishedAt,
                     prerelease = release.prerelease,
                     asset = asset,
                     isUpdate = isUpdate(app, release, asset),
+                    pinState = PinState.NONE,
                 )
             }
-            return UpdateResolution.PinMissing(pin.assetName)
-        }
 
-        for (release in usable) {
-            val asset = AssetPicker.pick(release.assets, deviceAbis) ?: continue
+            // 三层指纹：词元集 → glob → 变体串，都落空再退到位置回退。
+            val matched = VariantIdentity.resolvePreferredAsset(compatible, pin, release.tag)
+                ?: VariantIdentity.resolveBySamePosition(compatible, pin.pickedIndex, pin.siblingCount)
+            if (matched != null) {
+                return UpdateResolution.Target(
+                    tag = release.tag,
+                    publishedAt = release.publishedAt,
+                    prerelease = release.prerelease,
+                    asset = matched,
+                    isUpdate = isUpdate(app, release, matched),
+                    pinState = PinState.MATCHED,
+                )
+            }
+
+            // fail-open：指纹对不上时仍然选一个能装的文件，但把状态标成 STALE，
+            // 让界面提示「锁定的变体已下线」，用户可以选择重选或解锁跟随最新。
+            val fallbackPool = VariantIdentity.filterByPackageFlavor(compatible, app.packageName)
+            val auto = AssetPicker.pick(fallbackPool, deviceAbis) ?: continue
             return UpdateResolution.Target(
                 tag = release.tag,
                 publishedAt = release.publishedAt,
                 prerelease = release.prerelease,
-                asset = asset,
-                isUpdate = isUpdate(app, release, asset),
+                asset = auto,
+                isUpdate = isUpdate(app, release, auto),
+                pinState = PinState.STALE,
             )
         }
-        return UpdateResolution.NoCompatibleAsset
-    }
 
-    private fun pickPinned(
-        assets: List<ReleaseAsset>,
-        pin: AssetPin,
-        key: String,
-    ): ReleaseAsset? {
-        val candidates = assets.filter { AssetIdentity.stableKey(it.name) == key }
-        if (candidates.isEmpty()) return null
-        return candidates.sortedWith(
-            compareByDescending<ReleaseAsset> { it.name.equals(pin.assetName, ignoreCase = true) }
-                .thenByDescending { pin.abi != null && AssetIdentity.abiOf(it.name) == pin.abi }
-                .thenByDescending { it.size }
-                .thenBy { it.name.lowercase() },
-        ).first()
+        return if (pin != null) {
+            UpdateResolution.PinMissing(pin.assetName)
+        } else {
+            UpdateResolution.NoCompatibleAsset
+        }
     }
 
     /**
@@ -216,6 +231,10 @@ object UpdateResolver {
         prerelease: Boolean,
         asset: ReleaseAsset,
     ): Boolean {
+        // 用户主动跳过的版本：同一 tag 再出现时一律不再提示。
+        // 出现比它更新的版本后由 checkOne 清掉跳过标记。
+        if (app.skippedReleaseTag != null && VersionMath.tagsEqual(tag, app.skippedReleaseTag)) return false
+
         val neverInstalled = app.installedVersionCode <= 0L &&
             app.installedTag.isNullOrBlank() &&
             app.installedVersionName.isNullOrBlank()
@@ -265,6 +284,18 @@ object UpdateResolver {
         val installedAt = app.installedPublishedAt
         if (installedAt != null && publishedAt != null) return publishedAt > installedAt
         return digestChanged(app, asset) || !VersionMath.tagsEqual(tag, app.installedTag)
+    }
+
+    /**
+     * 跳过的版本被更新的版本取代后，跳过标记应该失效。
+     * 只看 tag 里的版本数字：`v1.7.65` → `v1.7.66` 就算取代，日期型 tag 也能比较。
+     */
+    fun skipSuperseded(skippedTag: String?, candidateTag: String?): Boolean {
+        if (skippedTag.isNullOrBlank() || candidateTag.isNullOrBlank()) return false
+        if (VersionMath.tagsEqual(skippedTag, candidateTag)) return false
+        val skipped = VersionMath.tagVersion(skippedTag) ?: return false
+        val candidate = VersionMath.tagVersion(candidateTag) ?: return false
+        return VersionMath.compare(candidate, skipped) > 0
     }
 
     private fun digestChanged(app: TrackedApp, asset: ReleaseAsset): Boolean {

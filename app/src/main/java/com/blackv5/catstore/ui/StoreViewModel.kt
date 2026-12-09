@@ -18,12 +18,14 @@ import com.blackv5.catstore.domain.ImportCandidate
 import com.blackv5.catstore.domain.ImportReport
 import com.blackv5.catstore.domain.InstallOutcome
 import com.blackv5.catstore.domain.MirrorSetting
+import com.blackv5.catstore.domain.PinState
 import com.blackv5.catstore.domain.ReleaseAsset
 import com.blackv5.catstore.domain.ReleaseInfo
 import com.blackv5.catstore.domain.SelfUpdate
 import com.blackv5.catstore.domain.TrackedApp
 import com.blackv5.catstore.domain.UpdateResolution
 import com.blackv5.catstore.domain.UpdateResolver
+import com.blackv5.catstore.domain.VariantIdentity
 import com.blackv5.catstore.domain.VersionMath
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -247,6 +249,10 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                                     latestPublishedAt = resolution.publishedAt,
                                     latestVersionName = archive?.versionName,
                                     updateAvailable = false,
+                                    pinState = resolution.pinState,
+                                    skippedReleaseTag = it.skippedReleaseTag.takeIf { skip ->
+                                        !UpdateResolver.skipSuperseded(skip, resolution.tag)
+                                    },
                                     lastError = null,
                                     lastCheckedAt = System.currentTimeMillis(),
                                 )
@@ -270,6 +276,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                                 publishedAt = resolution.publishedAt,
                                 asset = resolution.asset,
                                 lock = base.pin != null,
+                                siblingCount = 1,
                                 existing = base,
                                 iconUrl = base.iconUrl,
                                 payload = payload,
@@ -280,7 +287,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                     is UpdateResolution.PinMissing -> {
                         graph.library.update(base.packageName) {
                             it.copy(
-                                pinMissing = true,
+                                pinState = PinState.MISSING,
                                 updateAvailable = false,
                                 lastError = "锁定的文件 ${resolution.expectedName} 不存在",
                                 lastCheckedAt = System.currentTimeMillis(),
@@ -312,7 +319,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         if (app.pin != null) {
             viewModelScope.launch {
                 graph.library.update(app.packageName) {
-                    it.copy(pin = null, pinMissing = false, lastError = null)
+                    it.copy(pin = null, pinState = PinState.NONE, lastError = null)
                 }
                 postMessage("已解锁，之后跟随最新 Release")
                 // 解锁后 latestTag 仍指向锁定时的那个版本，必须重新解析一次，
@@ -324,6 +331,43 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         }
         openAssetPicker(app)
     }
+
+    /** 跳过当前最新版本：之后同一个 tag 不再提示更新，出现更新的版本时自动失效。 */
+    fun skipVersion(app: TrackedApp) {
+        val tag = app.latestTag ?: return
+        viewModelScope.launch {
+            graph.library.update(app.packageName) {
+                it.copy(skippedReleaseTag = tag, updateAvailable = false)
+            }
+            postMessage("已跳过 $tag，出现更新版本时会重新提示")
+        }
+    }
+
+    fun clearSkippedVersion(app: TrackedApp) {
+        viewModelScope.launch {
+            graph.library.update(app.packageName) { it.copy(skippedReleaseTag = null) }
+            val refreshed = graph.library.apps.value.firstOrNull { it.packageName == app.packageName }
+            if (refreshed != null) checkOne(refreshed)
+            postMessage("已恢复提示该版本")
+        }
+    }
+
+    /**
+     * 锁定的变体在新版里消失时，是否允许退回旧 Release 继续用它。
+     * 关掉（默认）才会在界面上明确提示「变体已下线」，而不是停在旧版本上假装已是最新。
+     */
+    fun setFallbackToOlderReleases(app: TrackedApp, enabled: Boolean) {
+        viewModelScope.launch {
+            graph.library.update(app.packageName) { it.copy(fallbackToOlderReleases = enabled) }
+            val refreshed = graph.library.apps.value.firstOrNull { it.packageName == app.packageName }
+            if (refreshed != null) checkOne(refreshed)
+            postMessage(if (enabled) "锁定变体缺失时允许回退到旧版本" else "锁定变体缺失时将直接提示")
+        }
+    }
+
+    /** 该版本是否被用户主动跳过。 */
+    private fun isSkipped(app: TrackedApp, tag: String): Boolean =
+        app.skippedReleaseTag != null && VersionMath.tagsEqual(tag, app.skippedReleaseTag)
 
     fun openAssetPicker(app: TrackedApp) {
         if (!app.hasRepo) {
@@ -382,14 +426,25 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         val picker = _state.value.assetPicker ?: return
         viewModelScope.launch {
             val installed = graph.inspector.installed(picker.packageName)
+            // 同批候选文件数与下标一起存下来，作为指纹之外的最后一层回退。
+            val siblings = release.assets.filter { it.name.endsWith(".apk", true) }
+            val pin = VariantIdentity.fingerprint(
+                asset = asset,
+                siblingAssetCount = siblings.size,
+                releaseTag = release.tag,
+                pickedIndex = siblings.indexOfFirst { it.id == asset.id }.takeIf { it >= 0 },
+            ) ?: AssetIdentity.makePin(asset, release.tag).copy(
+                pickedIndex = siblings.indexOfFirst { it.id == asset.id }.takeIf { it >= 0 },
+                siblingCount = siblings.size,
+            )
             graph.library.update(picker.packageName) { current ->
                 val reconciled = if (installed != null) current.reconcileInstalled(installed) else current
                 reconciled.copy(
-                    pin = AssetIdentity.makePin(asset, release.tag),
+                    pin = pin,
                     latestTag = release.tag,
                     latestAssetName = asset.name,
                     latestPublishedAt = release.publishedAt,
-                    pinMissing = false,
+                    pinState = PinState.MATCHED,
                     lastError = null,
                     // 锁定到哪个版本就按哪个版本判定，别等下一次检查才显示「可更新」。
                     updateAvailable = installed != null &&
@@ -465,6 +520,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                 publishedAt = release.publishedAt,
                 asset = asset,
                 lock = lock,
+                siblingCount = release.assets.count { it.name.endsWith(".apk", true) },
                 existing = existing,
                 iconUrl = detail.summary.avatarUrl,
                 // 之前下过的同一个文件直接复用，避免在详情页重复下载。
@@ -834,7 +890,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                         latestAssetName = candidate.asset.name,
                         latestPublishedAt = candidate.publishedAt,
                         updateAvailable = false,
-                        pinMissing = false,
+                        pinState = PinState.MATCHED,
                         lastError = null,
                         lastCheckedAt = now,
                     )
@@ -1074,8 +1130,12 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                             latestAssetName = resolution.asset.name,
                             latestPublishedAt = resolution.publishedAt,
                             latestVersionName = cachedInfo?.versionName,
-                            updateAvailable = installed && resolution.isUpdate && !alreadyHaveFile,
-                            pinMissing = false,
+                            updateAvailable = installed && resolution.isUpdate && !alreadyHaveFile &&
+                                !isSkipped(current, resolution.tag),
+                            pinState = resolution.pinState,
+                            skippedReleaseTag = current.skippedReleaseTag.takeIf { skip ->
+                                !UpdateResolver.skipSuperseded(skip, resolution.tag)
+                            },
                             lastError = null,
                             lastCheckedAt = System.currentTimeMillis(),
                         )
@@ -1085,7 +1145,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                 is UpdateResolution.PinMissing -> {
                     graph.library.update(app.packageName) { current ->
                         current.copy(
-                            pinMissing = true,
+                            pinState = PinState.MISSING,
                             updateAvailable = false,
                             lastError = "锁定的文件 ${resolution.expectedName} 不存在",
                             lastCheckedAt = System.currentTimeMillis(),
@@ -1200,10 +1260,14 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                 // 只有系统真的报出目标 versionCode 才算装上；否则保留旧记录，别把「已是最新」写死。
                 val confirmed = after != null && after.versionCode >= archive.versionCode
                 val pin = if (plan.lock) {
-                    AssetIdentity.makePin(plan.asset, plan.tag)
+                    VariantIdentity.fingerprint(plan.asset, plan.siblingCount, plan.tag)
+                        ?: AssetIdentity.makePin(plan.asset, plan.tag)
                 } else {
-                    plan.existing?.pin?.takeIf {
-                        it.effectiveKey() == AssetIdentity.stableKey(plan.asset.name)
+                    // 没要求锁定时沿用已有的 pin，但只在「新文件仍属于同一变体」时保留，
+                    // 否则留着指向别的文件的指纹会让后续更新一直是 STALE。
+                    plan.existing?.pin?.takeIf { existing ->
+                        existing.effectiveKey() == AssetIdentity.stableKey(plan.asset.name) ||
+                            VariantIdentity.resolvePreferredAsset(listOf(plan.asset), existing, plan.tag) != null
                     }
                 }
                 val base = plan.existing ?: TrackedApp(
@@ -1234,12 +1298,12 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                     signatureSha256 = archive.signatureSha256 ?: after?.signatureSha256
                         ?: plan.existing?.signatureSha256,
                     pin = pin,
+                    pinState = if (pin != null) PinState.MATCHED else PinState.NONE,
                     latestTag = plan.tag,
                     latestAssetName = plan.asset.name,
                     latestPublishedAt = plan.publishedAt,
                     latestVersionName = archive.versionName,
                     updateAvailable = !confirmed,
-                    pinMissing = false,
                     lastError = if (confirmed) null else "安装结果未确认，请重新检查更新",
                     lastCheckedAt = System.currentTimeMillis(),
                 )
@@ -1389,6 +1453,8 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         val publishedAt: Long?,
         val asset: ReleaseAsset,
         val lock: Boolean,
+        /** 同一 Release 里的 APK 个数，用作锁定指纹的位置回退信息。 */
+        val siblingCount: Int = 1,
         val existing: TrackedApp?,
         val iconUrl: String?,
         val payload: File?,

@@ -5,6 +5,7 @@ import android.net.Uri
 import com.blackv5.catstore.CatStoreInfo
 import com.blackv5.catstore.domain.ApkInfo
 import com.blackv5.catstore.domain.AssetIdentity
+import com.blackv5.catstore.domain.PinState
 import com.blackv5.catstore.domain.AssetPicker
 import com.blackv5.catstore.domain.ImportCandidate
 import com.blackv5.catstore.domain.RepoSummary
@@ -126,7 +127,7 @@ class ImportService(
                     installedPublishedAt = null,
                     installedDigest = null,
                     updateAvailable = false,
-                    pinMissing = false,
+                    pinState = PinState.NONE,
                     lastError = null,
                 )
             }
@@ -303,7 +304,7 @@ class ImportService(
             displayName = raw.displayName.trim(),
             pin = pin,
             updateAvailable = false,
-            pinMissing = false,
+            pinState = if (pin != null) PinState.MATCHED else PinState.NONE,
             lastError = null,
         )
     }

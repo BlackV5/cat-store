@@ -3,9 +3,11 @@ package com.blackv5.catstore.domain
 import kotlinx.serialization.Serializable
 
 /**
- * The asset a user explicitly locked. [stableKey] is derived from [assetName] with version
- * numbers removed, so the same file can be found in later releases even when the file name
- * embeds the version. [assetName] is kept for display and as a tie-breaker.
+ * 用户锁定的那个文件。
+ *
+ * 匹配靠 [VariantIdentity] 的三层指纹（词元集 / glob / 变体串），[stableKey] 只作为
+ * 旧版本数据的兜底：早期版本只存了「数字抹成 #」的 key，读回来后仍能参与比对。
+ * [pickedIndex] + [siblingCount] 是第三层兜底，同批文件数量没变时按下标取同一位置。
  */
 @Serializable
 data class AssetPin(
@@ -16,9 +18,31 @@ data class AssetPin(
     val digest: String? = null,
     val sizeBytes: Long = 0L,
     val abi: String? = null,
+    /** 架构 / 渠道词，例如 ["arm64-v8a"]，要求集合完全相等。 */
+    val tokens: List<String> = emptyList(),
+    /** 版本号被抹成 `*` 的文件名形态，例如 `app-*-arm64-v8a.apk`。 */
+    val glob: String? = null,
+    /** 版本号之后的变体串，例如 `arm64-v8a-foss`。 */
+    val variant: String? = null,
+    /** 选中时的下标与同批文件数，用于位置回退。 */
+    val pickedIndex: Int? = null,
+    val siblingCount: Int? = null,
 ) {
     fun effectiveKey(): String = stableKey.ifBlank { AssetIdentity.stableKey(assetName) }
+
+    /** 是否带上了新版的指纹字段；老数据只有 stableKey。 */
+    val hasFingerprint: Boolean
+        get() = tokens.isNotEmpty() || !glob.isNullOrBlank() || !variant.isNullOrBlank()
 }
+
+/**
+ * 锁定状态。三态由解析结果直接得出，界面上要能区分：
+ * - [MATCHED] 在最新版里找到同一个变体；
+ * - [STALE] 变体已经下线，自动兜底选了别的文件（Komi 的 `variantWasLost`）；
+ * - [MISSING] 整个候选窗口里都找不到锁定的文件。
+ */
+@Serializable
+enum class PinState { NONE, MATCHED, STALE, MISSING }
 
 @Serializable
 data class TrackedApp(
@@ -34,7 +58,15 @@ data class TrackedApp(
     val installedDigest: String? = null,
     val signatureSha256: String? = null,
     val pin: AssetPin? = null,
+    val pinState: PinState = PinState.NONE,
     val includePrerelease: Boolean = false,
+    /**
+     * 锁定的变体在最新版里找不到时，是否允许回退到旧 Release 继续用它。
+     * 默认关：关闭时才会把「变体已下线」如实报出来，而不是悄悄停在一个旧版本上。
+     */
+    val fallbackToOlderReleases: Boolean = false,
+    /** 用户主动跳过的版本 tag，命中时不再提示更新；出现更新的版本后自动失效。 */
+    val skippedReleaseTag: String? = null,
     val latestTag: String? = null,
     val latestAssetName: String? = null,
     val latestPublishedAt: Long? = null,
@@ -44,7 +76,6 @@ data class TrackedApp(
      */
     val latestVersionName: String? = null,
     val updateAvailable: Boolean = false,
-    val pinMissing: Boolean = false,
     val lastError: String? = null,
     val lastCheckedAt: Long = 0L,
 ) {
@@ -234,6 +265,8 @@ sealed interface UpdateResolution {
         val asset: ReleaseAsset,
         val isUpdate: Boolean,
         val prerelease: Boolean = false,
+        /** 本次解析出的锁定状态，直接回填到 [TrackedApp.pinState]。 */
+        val pinState: PinState = PinState.NONE,
     ) : UpdateResolution
 
     data class PinMissing(val expectedName: String) : UpdateResolution
