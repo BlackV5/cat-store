@@ -7,6 +7,9 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import top.yukonga.miuix.kmp.theme.Colors as MiuixColors
+import top.yukonga.miuix.kmp.theme.darkColorScheme as miuixDarkColorScheme
+import top.yukonga.miuix.kmp.theme.lightColorScheme as miuixLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -141,3 +144,68 @@ fun CatStoreTheme(
         content = content,
     )
 }
+
+/**
+ * Miuix 的配色，按 Cat Store 的珊瑚 / 米白 / 墨色重新映射。
+ *
+ * 两套主题并存：Material3 负责布局与文字排版，Miuix 负责开关、列表行、分组卡片这些
+ * 「MIUI 手感」的控件。只有当两边用同一组颜色时，混排才不会显得像两个 App。
+ */
+@Composable
+fun catMiuixColors(darkTheme: Boolean = isSystemInDarkTheme()): MiuixColors =
+    if (darkTheme) {
+        miuixDarkColorScheme(
+            primary = Color(0xFFFFB59B),
+            onPrimary = Color(0xFF4B1A07),
+            primaryVariant = Color(0xFFFF8F6B),
+            onPrimaryVariant = Color(0xFF6B2D15),
+            secondary = Color(0xFF2E271F),
+            onSecondary = Color(0xFFF2E7DC),
+            secondaryVariant = Color(0xFF2E271F),
+            onSecondaryVariant = Color(0xFFF2E7DC),
+            secondaryContainer = Color(0xFF2E271F),
+            onSecondaryContainer = Color(0xFFD3C5B6),
+            background = Color(0xFF17130F),
+            onBackground = Color(0xFFF2E7DC),
+            onBackgroundVariant = Color(0xFFD3C5B6),
+            surface = Color(0xFF201B16),
+            onSurface = Color(0xFFF2E7DC),
+            surfaceVariant = Color(0xFF2E271F),
+            surfaceContainer = Color(0xFF241E18),
+            onSurfaceContainer = Color(0xFFF2E7DC),
+            surfaceContainerHigh = Color(0xFF2E271F),
+            onSurfaceContainerHigh = Color(0xFFD3C5B6),
+            outline = Color(0xFF8C7F71),
+            dividerLine = Color(0xFF473E35),
+            error = Color(0xFFFFB4AB),
+            onError = Color(0xFF690005),
+        )
+    } else {
+        miuixLightColorScheme(
+            primary = CatCoral,
+            onPrimary = Color.White,
+            primaryVariant = CatCoral,
+            onPrimaryVariant = Color(0xFF3F1407),
+            secondary = Color(0xFFF2E9DC),
+            onSecondary = Color(0xFF6D6155),
+            secondaryVariant = Color(0xFFF7F0E6),
+            onSecondaryVariant = Color(0xFF201B16),
+            secondaryContainer = Color(0xFFF2E9DC),
+            onSecondaryContainer = Color(0xFF6D6155),
+            background = CatCream,
+            onBackground = CatInk,
+            onBackgroundVariant = Color(0xFF6D6155),
+            surface = Color(0xFFFFFDF8),
+            onSurface = CatInk,
+            surfaceVariant = Color(0xFFF2E9DC),
+            surfaceContainer = Color(0xFFFFFDF8),
+            onSurfaceContainer = CatInk,
+            surfaceContainerHigh = Color(0xFFF5EDE2),
+            onSurfaceContainerHigh = Color(0xFF6D6155),
+            outline = Color(0xFFD9CCBC),
+            dividerLine = Color(0xFFE9DFD2),
+            error = Color(0xFFB3261E),
+            onError = Color.White,
+        )
+    }
+

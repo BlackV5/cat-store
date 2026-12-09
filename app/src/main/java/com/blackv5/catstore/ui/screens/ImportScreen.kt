@@ -7,13 +7,10 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -21,8 +18,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +41,11 @@ import com.blackv5.catstore.ui.components.CatBanner
 import com.blackv5.catstore.ui.components.CatBannerTone
 import com.blackv5.catstore.ui.components.CatCard
 import com.blackv5.catstore.ui.components.CatConfirmDialog
+import com.blackv5.catstore.ui.components.CatDropdownMenu
+import com.blackv5.catstore.ui.components.CatGlassScreen
+import com.blackv5.catstore.ui.components.CatMenuItem
+import com.blackv5.catstore.ui.components.CatMenuDivider
+import com.blackv5.catstore.ui.components.CatMenuPill
 import com.blackv5.catstore.ui.components.CatOverlayHeader
 import com.blackv5.catstore.ui.components.CatPrimaryButton
 import com.blackv5.catstore.ui.components.CatSecondaryButton
@@ -76,18 +76,16 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
     val pickCount = importState.selectedMatches.size
     var pendingDelete by remember { mutableStateOf<TrackedApp?>(null) }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item {
+    CatGlassScreen(
+        header = {
             CatOverlayHeader(
                 title = "导入应用",
                 subtitle = "选择已安装应用，自动匹配 GitHub 仓库",
                 onBack = viewModel::closeOverlay,
             )
-        }
+        },
+        bottomPadding = 40.dp,
+    ) {
 
         if (chosen.isEmpty()) {
             item {
@@ -431,27 +429,33 @@ private fun MatchRow(
                     icon = Icons.Rounded.Link,
                     compact = true,
                 )
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                CatDropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    title = "关联仓库",
+                    subtitle = if (item.candidates.isEmpty()) "无候选" else "${item.candidates.size} 个候选",
+                ) {
                     item.candidates.forEachIndexed { index, repo ->
-                        DropdownMenuItem(
-                            text = {
-                                Column {
-                                    Text(repo.fullName, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(
-                                        text = "${repo.stars}★ · ${repo.language ?: "未知语言"}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            },
+                        CatMenuItem(
+                            text = repo.fullName,
+                            icon = Icons.Rounded.Link,
                             onClick = {
                                 menuOpen = false
                                 onChoose(index)
                             },
+                            trailing = {
+                                CatMenuPill(
+                                    text = "${repo.stars}★",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
                         )
                     }
-                    DropdownMenuItem(
-                        text = { Text("不关联仓库") },
+                    CatMenuDivider()
+                    CatMenuItem(
+                        text = "不关联仓库",
+                        icon = Icons.Rounded.Close,
+                        danger = true,
                         onClick = {
                             menuOpen = false
                             onChoose(-1)

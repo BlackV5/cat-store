@@ -3,15 +3,12 @@ package com.blackv5.catstore.ui.screens
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
@@ -42,6 +39,7 @@ import com.blackv5.catstore.ui.components.CatAvatar
 import com.blackv5.catstore.ui.components.CatBanner
 import com.blackv5.catstore.ui.components.CatBannerTone
 import com.blackv5.catstore.ui.components.CatCard
+import com.blackv5.catstore.ui.components.CatGlassScreen
 import com.blackv5.catstore.ui.components.CatPrimaryIconButton
 import com.blackv5.catstore.ui.components.CatTopBar
 import com.blackv5.catstore.ui.components.EmptyState
@@ -63,14 +61,10 @@ fun DiscoverScreen(state: StoreUiState, viewModel: StoreViewModel) {
         }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    CatGlassScreen(
+        header = { CatTopBar(title = "发现", subtitle = "检索 GitHub 上的 Android 应用") },
+        bottomPadding = 40.dp,
     ) {
-        item {
-            CatTopBar(title = "发现", subtitle = "检索 GitHub 上的 Android 应用")
-        }
 
         item {
             Row(

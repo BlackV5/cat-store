@@ -6,15 +6,12 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -35,6 +32,7 @@ import com.blackv5.catstore.ui.StoreUiState
 import com.blackv5.catstore.ui.StoreViewModel
 import com.blackv5.catstore.ui.components.CatAvatar
 import com.blackv5.catstore.ui.components.CatCard
+import com.blackv5.catstore.ui.components.CatGlassScreen
 import com.blackv5.catstore.ui.components.CatOverlayHeader
 import com.blackv5.catstore.ui.components.CatPrimaryButton
 import com.blackv5.catstore.ui.components.CatSecondaryButton
@@ -75,17 +73,15 @@ fun AboutScreen(state: StoreUiState, viewModel: StoreViewModel) {
     // 已经确认（查到了最新 tag）且不比当前版本新时，按钮本身就是状态，不再提示一次「已是最新」。
     val upToDate = update?.newer == false && update?.latestVersion != null && updateError == null
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item {
+    CatGlassScreen(
+        header = {
             CatOverlayHeader(
                 title = "关于",
                 onBack = viewModel::closeOverlay,
             )
-        }
+        },
+        bottomPadding = 40.dp,
+    ) {
 
         item {
             CatCard {

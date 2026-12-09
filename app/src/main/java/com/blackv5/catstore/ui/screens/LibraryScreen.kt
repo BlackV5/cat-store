@@ -1,5 +1,7 @@
 package com.blackv5.catstore.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -7,22 +9,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -41,7 +42,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.blackv5.catstore.domain.TrackedApp
-import com.blackv5.catstore.domain.VersionMath
 import com.blackv5.catstore.ui.DownloadView
 import com.blackv5.catstore.ui.MainTab
 import com.blackv5.catstore.ui.StoreUiState
@@ -50,6 +50,7 @@ import com.blackv5.catstore.ui.components.CatAvatar
 import com.blackv5.catstore.ui.components.CatBanner
 import com.blackv5.catstore.ui.components.CatCard
 import com.blackv5.catstore.ui.components.CatConfirmDialog
+import com.blackv5.catstore.ui.components.CatGlassScreen
 import com.blackv5.catstore.ui.components.CatPrimaryButton
 import com.blackv5.catstore.ui.components.CatSecondaryButton
 import com.blackv5.catstore.ui.components.CatTextButton
@@ -57,11 +58,14 @@ import com.blackv5.catstore.ui.components.CatTopBar
 import com.blackv5.catstore.ui.components.EmptyState
 import com.blackv5.catstore.ui.components.ProgressBlock
 import com.blackv5.catstore.ui.components.SectionTitle
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 /**
- * 主页面（应用库）：上面是一条概览加两个明确的操作入口，下面按「可更新 → 已安装 → 待关联」
- * 分区列出应用。原来每张卡片同时挂状态标签、锁定说明和两个按钮，这里合并成
- * 一行版本信息和一条锁定栏，卡片上只剩「应用 → 版本 → 锁定文件」三层信息。
+ * 主页面（应用库）：毛玻璃顶栏 + 概览卡 + 按状态分区。
+ *
+ * 首次进入（库为空）时同时给出「导入应用」和「去发现」，导入按钮带图标，避免只有文字链接
+ * 让人以为这里只能靠搜索。
  */
 @Composable
 fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
@@ -70,18 +74,22 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
     val pending = state.pendingLinks
     var pendingDelete by remember { mutableStateOf<TrackedApp?>(null) }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item {
-            CatTopBar(
-                title = "Cat Store",
-                subtitle = "从 GitHub 安装并跟踪你的 Android 应用",
-            )
-        }
+    val createManifest = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri -> uri?.let(viewModel::exportLibrary) }
+    val openManifest = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri -> uri?.let(viewModel::importLibrary) }
 
+    fun exportCatalog() {
+        val stamp = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
+        createManifest.launch("catstore-library-$stamp.catpack")
+    }
+
+    CatGlassScreen(
+        header = { CatTopBar(title = "Cat Store", subtitle = "从 GitHub 安装并跟踪你的 Android 应用") },
+        bottomPadding = 150.dp,
+    ) {
         if (state.checking && state.checkProgress.isNotEmpty()) {
             item { CatBanner(text = "正在检查更新 ${state.checkProgress}") }
         }
@@ -98,14 +106,26 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
 
             state.library.isEmpty() -> item {
                 EmptyState(
-                    icon = Icons.Rounded.Apps,
+                    icon = Icons.Rounded.FileDownload,
                     title = "应用库还是空的",
-                    body = "在「发现」里搜索 GitHub 仓库，锁定一个 Release 文件，就可以跟踪后续更新。",
+                    body = "导入本机已安装的应用，或从「发现」里搜索仓库后安装。",
                     action = {
-                        CatPrimaryButton(
-                            text = "去发现应用",
-                            onClick = { viewModel.selectTab(MainTab.Discover) },
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            CatPrimaryButton(
+                                text = "导入应用",
+                                onClick = viewModel::openImport,
+                                icon = Icons.Rounded.FileDownload,
+                            )
+                            CatSecondaryButton(
+                                text = "去发现应用",
+                                onClick = { viewModel.selectTab(MainTab.Discover) },
+                            )
+                            CatTextButton(
+                                text = "从清单恢复",
+                                onClick = { openManifest.launch(arrayOf("*/*")) },
+                                icon = Icons.Rounded.Upload,
+                            )
+                        }
                     },
                 )
             }
@@ -119,6 +139,8 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         checking = state.checking,
                         onCheck = { viewModel.checkUpdates() },
                         onImport = viewModel::openImport,
+                        onImportCatalog = { openManifest.launch(arrayOf("*/*")) },
+                        onExportCatalog = ::exportCatalog,
                         onPending = viewModel::openImport,
                     )
                 }
@@ -202,7 +224,10 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
     }
 }
 
-/** 概览与操作入口：数量用来了解规模，操作固定为「检查更新」和「导入应用」两个按钮。 */
+/**
+ * 概览与操作入口：数字只用来了解规模，操作固定为「检查更新」「导入应用」，
+ * 清单的导入 / 导出放在下面一行安静档，方便卸载重装后一键恢复列表。
+ */
 @Composable
 private fun OverviewCard(
     updates: Int,
@@ -211,6 +236,8 @@ private fun OverviewCard(
     checking: Boolean,
     onCheck: () -> Unit,
     onImport: () -> Unit,
+    onImportCatalog: () -> Unit,
+    onExportCatalog: () -> Unit,
     onPending: () -> Unit,
 ) {
     CatCard {
@@ -256,8 +283,26 @@ private fun OverviewCard(
                 CatSecondaryButton(
                     text = "导入应用",
                     onClick = onImport,
-                    icon = Icons.Rounded.Download,
+                    icon = Icons.Rounded.FileDownload,
                     modifier = Modifier.weight(1f),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CatTextButton(
+                    text = "导出目录",
+                    onClick = onExportCatalog,
+                    icon = Icons.Rounded.Upload,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                CatTextButton(
+                    text = "从清单恢复",
+                    onClick = onImportCatalog,
+                    icon = Icons.Rounded.FileDownload,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -452,12 +497,14 @@ private fun LibraryCard(
     }
 }
 
-/** 版本状态只有一行：可更新时显示「旧 → 新」，否则显示已安装版本或「未安装」。 */
+/**
+ * 版本状态只有一行：可更新时显示「旧 → 新」，否则显示已安装版本或「未安装」。
+ * 目标版本优先取 APK 文件里的真实 versionName（[TrackedApp.latestVersion]）。
+ */
 @Composable
 private fun VersionLine(app: TrackedApp, modifier: Modifier = Modifier) {
     val current = app.currentVersion
-    val target = VersionMath.tagVersion(app.latestTag)
-        ?: VersionMath.versionFromName(app.latestAssetName)
+    val target = app.latestVersion
     val text: String
     val color: Color
     when {
@@ -468,7 +515,7 @@ private fun VersionLine(app: TrackedApp, modifier: Modifier = Modifier) {
 
         app.updateAvailable -> {
             text = when {
-                current != null && target != null -> "$current → $target"
+                current != null && target != null && current != target -> "$current → $target"
                 target != null -> "可更新到 $target"
                 else -> "有新版本"
             }

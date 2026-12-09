@@ -1,35 +1,33 @@
 package com.blackv5.catstore.ui.screens
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,150 +42,128 @@ import androidx.compose.ui.unit.dp
 import com.blackv5.catstore.BuildConfig
 import com.blackv5.catstore.data.MirrorResolver
 import com.blackv5.catstore.domain.MirrorSetting
+import com.blackv5.catstore.domain.MirrorTestResult
 import com.blackv5.catstore.ui.StoreUiState
 import com.blackv5.catstore.ui.StoreViewModel
-import com.blackv5.catstore.ui.components.CatCard
+import com.blackv5.catstore.ui.components.CatDropdownMenu
+import com.blackv5.catstore.ui.components.CatGlassScreen
+import com.blackv5.catstore.ui.components.CatMenuDivider
+import com.blackv5.catstore.ui.components.CatMenuItem
+import com.blackv5.catstore.ui.components.CatMenuPill
 import com.blackv5.catstore.ui.components.CatPrimaryButton
 import com.blackv5.catstore.ui.components.CatSecondaryButton
 import com.blackv5.catstore.ui.components.CatTextButton
 import com.blackv5.catstore.ui.components.CatTopBar
-import com.blackv5.catstore.ui.components.SectionTitle
-import com.blackv5.catstore.ui.components.shortDigest
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Switch as MiuixSwitch
 
+/**
+ * 设置页：更新行为 / 下载镜像 / 安装与签名 / 数据 / 关于。
+ *
+ * 分组卡片与开关用 Miuix 的 [Card] + [BasicComponent] + [Switch]，跟底部导航同一套手感；
+ * 镜像行里的「⋯」换成 [CatDropdownMenu]，带图标、分组，删除项分色。
+ *
+ * 「代理 GitHub API」以前藏在「⋯」菜单的一个文字项里，看不到当前状态，也不知道什么时候
+ * 是关的 —— 现在它是行内一个显式开关，旁边给出状态标签，模板不是 `{url}` 形式时开关禁用
+ * 并直接说明原因（这种模板在数据请求上根本没法用）。
+ */
 @Composable
 fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
     var addDialog by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<MirrorSetting?>(null) }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    CatGlassScreen(
+        header = { CatTopBar(title = "设置", subtitle = "更新、镜像与签名") },
+        bottomPadding = 150.dp,
     ) {
+        item { SettingsSectionTitle("更新行为") }
         item {
-            CatTopBar(title = "设置", subtitle = "更新、镜像与签名")
-        }
-
-        item { SectionTitle("更新行为") }
-        item {
-            CatCard {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    SettingSwitchRow(
-                        title = "包含预发布版本",
-                        body = "检查更新时把 alpha、beta、rc 等 Release 也算进来",
-                        checked = state.settings.includePrerelease,
-                        onCheckedChange = viewModel::setIncludePrerelease,
-                    )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 12.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-                    )
-                    SettingSwitchRow(
-                        title = "启动时检查更新",
-                        body = "打开应用后自动刷新库中应用的 Release 状态",
-                        checked = state.settings.autoCheckOnLaunch,
-                        onCheckedChange = viewModel::setAutoCheckOnLaunch,
-                    )
-                }
+            SettingsCard {
+                SettingsSwitchRow(
+                    title = "包含预发布版本",
+                    summary = "检查更新时把 alpha、beta、rc 等 Release 也算进来",
+                    checked = state.settings.includePrerelease,
+                    onCheckedChange = viewModel::setIncludePrerelease,
+                )
+                SettingsDivider()
+                SettingsSwitchRow(
+                    title = "启动时检查更新",
+                    summary = "打开应用后自动刷新库中应用的 Release 状态",
+                    checked = state.settings.autoCheckOnLaunch,
+                    onCheckedChange = viewModel::setAutoCheckOnLaunch,
+                )
             }
         }
 
-        item { SectionTitle("下载镜像") }
+        item { SettingsSectionTitle("下载镜像") }
         item {
-            CatCard {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "下载时按顺序尝试已启用的镜像，全部失败后回退直连。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            SettingsCard {
+                BasicComponent(
+                    title = "按顺序尝试已启用的镜像",
+                    summary = "全部失败后回退直连 GitHub",
+                    endActions = {
+                        CatMenuPill(text = "${state.settings.mirrors.count { it.enabled }} 个启用")
+                    },
+                )
 
-                    if (state.settings.mirrors.isEmpty()) {
-                        Text(
-                            text = "没有镜像，当前只使用直连。",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 12.dp),
+                if (state.settings.mirrors.isEmpty()) {
+                    SettingsDivider()
+                    BasicComponent(
+                        title = "没有镜像",
+                        summary = "当前只使用直连",
+                    )
+                } else {
+                    state.settings.mirrors.forEachIndexed { index, mirror ->
+                        SettingsDivider()
+                        MirrorRow(
+                            mirror = mirror,
+                            test = state.mirrorTests[mirror.id],
+                            canMoveUp = index > 0,
+                            canMoveDown = index < state.settings.mirrors.lastIndex,
+                            onEnabledChange = { enabled ->
+                                viewModel.setMirrorEnabled(mirror.id, enabled)
+                            },
+                            onTest = { viewModel.testMirror(mirror) },
+                            onApiToggle = { viewModel.setMirrorApi(mirror.id, it) },
+                            onEdit = { editing = mirror },
+                            onMove = { delta -> viewModel.moveMirror(mirror.id, delta) },
+                            onDelete = { viewModel.deleteMirror(mirror.id) },
                         )
-                    } else {
-                        state.settings.mirrors.forEachIndexed { index, mirror ->
-                            HorizontalDivider(
-                                modifier = Modifier.padding(vertical = 10.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-                            )
-                            MirrorRow(
-                                mirror = mirror,
-                                test = state.mirrorTests[mirror.id],
-                                canMoveUp = index > 0,
-                                canMoveDown = index < state.settings.mirrors.lastIndex,
-                                onEnabledChange = { enabled ->
-                                    viewModel.setMirrorEnabled(mirror.id, enabled)
-                                },
-                                onTest = { viewModel.testMirror(mirror) },
-                                onApiToggle = { viewModel.setMirrorApi(mirror.id, it) },
-                                onEdit = { editing = mirror },
-                                onMove = { delta -> viewModel.moveMirror(mirror.id, delta) },
-                                onDelete = { viewModel.deleteMirror(mirror.id) },
-                            )
-                        }
                     }
+                }
 
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 10.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                SettingsDivider()
+                BasicComponent(
+                    title = "直连 GitHub",
+                    summary = "所有镜像失败后的最后回退，始终可用",
+                    startAction = {
                         Icon(
                             imageVector = Icons.Rounded.CheckCircle,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(20.dp),
                         )
-                        Column(modifier = Modifier.padding(start = 8.dp)) {
-                            Text(
-                                text = "直连 GitHub",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = "所有镜像失败后的最后回退",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-
-                    CatSecondaryButton(
-                        text = "自定义镜像",
-                        onClick = { addDialog = true },
-                        icon = Icons.Rounded.Add,
-                        modifier = Modifier.padding(top = 14.dp),
-                    )
-                }
+                    },
+                )
             }
         }
-
-        item { SectionTitle("安装与签名") }
         item {
-            CatCard {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "安装未知应用",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = if (state.installPermission) "已允许" else "未允许，安装前需要授权",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (state.installPermission) {
-                                    MaterialTheme.colorScheme.secondary
-                                } else {
-                                    MaterialTheme.colorScheme.error
-                                },
-                            )
-                        }
+            CatSecondaryButton(
+                text = "自定义镜像",
+                onClick = { addDialog = true },
+                icon = Icons.Rounded.Add,
+            )
+        }
+
+        item { SettingsSectionTitle("安装与签名") }
+        item {
+            SettingsCard {
+                BasicComponent(
+                    title = "安装未知应用",
+                    summary = if (state.installPermission) "已允许" else "未允许，安装前需要授权",
+                    endActions = {
                         CatSecondaryButton(
                             text = if (state.installPermission) "刷新状态" else "去授权",
                             onClick = {
@@ -199,79 +175,54 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                             },
                             compact = true,
                         )
-                    }
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 12.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-                    )
-
-                    Text(
-                        text = "应用签名 SHA-256",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = state.appSignature ?: "读取失败",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                    Text(
-                        text = "更换签名会导致所有已安装用户无法覆盖升级。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 10.dp),
-                    )
-                }
+                    },
+                )
+                SettingsDivider()
+                BasicComponent(
+                    title = "应用签名 SHA-256",
+                    summary = state.appSignature ?: "读取失败",
+                )
+                SettingsDivider()
+                BasicComponent(
+                    title = "签名一致才能覆盖升级",
+                    summary = "更换签名会导致所有已安装用户无法覆盖升级",
+                )
             }
         }
 
-        item { SectionTitle("数据") }
+        item { SettingsSectionTitle("数据") }
         item {
-            CatCard {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "清单按包名合并，重复条目自动跳过。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    CatPrimaryButton(
-                        text = "导入 / 导出",
-                        onClick = viewModel::openImport,
-                        modifier = Modifier.padding(top = 12.dp),
-                    )
-                }
+            SettingsCard {
+                BasicComponent(
+                    title = "导入 / 导出清单",
+                    summary = "清单按包名合并，重复条目自动跳过",
+                    endActions = {
+                        CatSecondaryButton(
+                            text = "打开",
+                            onClick = viewModel::openImport,
+                            compact = true,
+                        )
+                    },
+                )
             }
         }
 
-        item { SectionTitle("关于") }
+        item { SettingsSectionTitle("关于") }
         item {
-            CatCard(modifier = Modifier.clickable(onClick = viewModel::openAbout)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Cat Store ${BuildConfig.VERSION_NAME}",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
+            SettingsCard {
+                BasicComponent(
+                    title = "Cat Store ${BuildConfig.VERSION_NAME}",
+                    summary = "版本检查与开源许可",
+                    onClick = viewModel::openAbout,
+                    endActions = {
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
                         )
-                        Text(
-                            text = "版本检查与开源许可",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+                    },
+                )
             }
         }
     }
@@ -292,35 +243,73 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
     }
 }
 
+/** Miuix 的分组卡片：圆角 + surface 底色，外圈补一条淡边跟 CatCard 对齐观感。 */
 @Composable
-private fun SettingSwitchRow(
-    title: String,
-    body: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = body,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 2.dp),
-            )
-        }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                shape,
+            ),
+        cornerRadius = 22.dp,
+    ) {
+        content()
     }
 }
 
 @Composable
+private fun SettingsSectionTitle(text: String) {
+    SmallTitle(
+        text = text,
+        insideMargin = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+    )
+}
+
+@Composable
+private fun SettingsDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+    )
+}
+
+/** 一行开关：整行可点，右侧是 Miuix 开关，避免只有开关本身能点。 */
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    summary: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
+) {
+    BasicComponent(
+        title = title,
+        summary = summary,
+        enabled = enabled,
+        onClick = { if (enabled) onCheckedChange(!checked) },
+        endActions = {
+            MiuixSwitch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                enabled = enabled,
+            )
+        },
+    )
+}
+
+/**
+ * 单个镜像：标题/模板 + 测试结果 + 启用开关 + 「⋯」菜单，底部一行是 API 代理开关。
+ *
+ * 菜单原来的问题：五个纯文字项平铺，「删除」和「编辑」完全同色，容易误触。现在按
+ * 「编辑 / 排序」分组，删除单独隔开并标红，API 状态用标签直接给出来。
+ */
+@Composable
 private fun MirrorRow(
     mirror: MirrorSetting,
-    test: com.blackv5.catstore.domain.MirrorTestResult?,
+    test: MirrorTestResult?,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onEnabledChange: (Boolean) -> Unit,
@@ -331,89 +320,184 @@ private fun MirrorRow(
     onDelete: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    val apiCapable = mirror.template.contains("{url}")
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = mirror.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = mirror.template,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (mirror.apiEnabled) {
-                Text(
-                    text = "同时代理 GitHub API",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
-            if (test != null) {
-                Text(
-                    text = test.message,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (test.ok) {
-                        MaterialTheme.colorScheme.secondary
-                    } else {
-                        MaterialTheme.colorScheme.error
-                    },
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
-        }
+    Column {
+        BasicComponent(
+            title = mirror.name.ifBlank { "未命名镜像" },
+            summary = mirror.template,
+            endActions = {
+                IconButton(onClick = onTest) {
+                    Icon(
+                        imageVector = Icons.Rounded.Speed,
+                        contentDescription = "测试镜像",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+                MiuixSwitch(checked = mirror.enabled, onCheckedChange = onEnabledChange)
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "更多操作",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            },
+            bottomAction = {
+                Column(modifier = Modifier.padding(bottom = 2.dp)) {
+                    if (mirror.apiEnabled || test != null) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (mirror.apiEnabled) {
+                                CatMenuPill("数据镜像 · API")
+                            }
+                            if (test != null) {
+                                CatMenuPill(
+                                    text = test.message,
+                                    color = if (test.ok) {
+                                        MaterialTheme.colorScheme.secondary
+                                    } else {
+                                        MaterialTheme.colorScheme.error
+                                    },
+                                )
+                            }
+                        }
+                    }
 
-        IconButton(onClick = onTest) {
-            Icon(
-                imageVector = Icons.Rounded.Speed,
-                contentDescription = "测试镜像",
-                modifier = Modifier.size(19.dp),
-            )
-        }
-        Switch(checked = mirror.enabled, onCheckedChange = onEnabledChange)
-        IconButton(onClick = { menuOpen = true }) {
-            Icon(Icons.Rounded.MoreVert, contentDescription = "更多")
-        }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            DropdownMenuItem(
-                text = { Text("编辑") },
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Cloud,
+                            contentDescription = null,
+                            tint = if (apiCapable) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                            },
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "代理 GitHub API",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (apiCapable) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                },
+                            )
+                            Text(
+                                text = if (apiCapable) {
+                                    "搜索与 Release 请求也走此镜像"
+                                } else {
+                                    "此模板不含 {url}，无法代理 API"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        MiuixSwitch(
+                            checked = mirror.apiEnabled,
+                            onCheckedChange = onApiToggle,
+                            enabled = apiCapable,
+                        )
+                    }
+                }
+            },
+        )
+
+        CatDropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+            title = mirror.name.ifBlank { "未命名镜像" },
+            subtitle = if (mirror.enabled) "已启用" else "已停用",
+        ) {
+            CatMenuItem(
+                text = "编辑镜像",
+                icon = Icons.Rounded.Edit,
                 onClick = {
                     menuOpen = false
                     onEdit()
                 },
             )
-            DropdownMenuItem(
-                text = { Text(if (mirror.apiEnabled) "不代理 GitHub API" else "代理 GitHub API") },
+            CatMenuItem(
+                text = "测试连接",
+                icon = Icons.Rounded.Speed,
+                onClick = {
+                    menuOpen = false
+                    onTest()
+                },
+                trailing = {
+                    if (test != null) {
+                        CatMenuPill(
+                            text = if (test.ok) "通" else "失败",
+                            color = if (test.ok) {
+                                MaterialTheme.colorScheme.secondary
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            },
+                        )
+                    }
+                },
+            )
+            CatMenuItem(
+                text = "代理 GitHub API",
+                icon = Icons.Rounded.Cloud,
+                enabled = apiCapable,
                 onClick = {
                     menuOpen = false
                     onApiToggle(!mirror.apiEnabled)
                 },
+                trailing = {
+                    CatMenuPill(
+                        text = when {
+                            !apiCapable -> "需 {url}"
+                            mirror.apiEnabled -> "已开"
+                            else -> "关闭"
+                        },
+                        color = if (mirror.apiEnabled && apiCapable) {
+                            MaterialTheme.colorScheme.secondary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                },
             )
-            DropdownMenuItem(
-                text = { Text("上移") },
+            CatMenuDivider()
+            CatMenuItem(
+                text = "上移",
+                icon = Icons.Rounded.ArrowUpward,
                 enabled = canMoveUp,
                 onClick = {
                     menuOpen = false
                     onMove(-1)
                 },
             )
-            DropdownMenuItem(
-                text = { Text("下移") },
+            CatMenuItem(
+                text = "下移",
+                icon = Icons.Rounded.ArrowDownward,
                 enabled = canMoveDown,
                 onClick = {
                     menuOpen = false
                     onMove(1)
                 },
             )
-            DropdownMenuItem(
-                text = { Text("删除") },
+            CatMenuDivider()
+            CatMenuItem(
+                text = "删除镜像",
+                icon = Icons.Rounded.Delete,
+                danger = true,
                 onClick = {
                     menuOpen = false
                     onDelete()
@@ -433,6 +517,7 @@ private fun MirrorDialog(
     var template by remember(initial?.id) { mutableStateOf(initial?.template ?: "https://") }
     var apiEnabled by remember(initial?.id) { mutableStateOf(initial?.apiEnabled ?: false) }
     var error by remember(initial?.id) { mutableStateOf<String?>(null) }
+    val apiCapable = template.contains("{url}")
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -469,12 +554,20 @@ private fun MirrorDialog(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "搜索与 Release 等数据请求也走该镜像，需要 {url} 形式",
+                            text = if (apiCapable) {
+                                "搜索与 Release 等数据请求也走该镜像"
+                            } else {
+                                "需要 {url} 形式才能代理 API"
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Switch(checked = apiEnabled, onCheckedChange = { apiEnabled = it })
+                    MiuixSwitch(
+                        checked = apiEnabled && apiCapable,
+                        onCheckedChange = { apiEnabled = it },
+                        enabled = apiCapable,
+                    )
                 }
                 if (error != null) {
                     Text(
@@ -497,7 +590,7 @@ private fun MirrorDialog(
                     if (message != null) {
                         error = message
                     } else {
-                        onSave(initial?.id, name, template, apiEnabled)
+                        onSave(initial?.id, name, template, apiEnabled && apiCapable)
                     }
                 },
             )
