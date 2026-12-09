@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,6 +22,8 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Upload
@@ -50,9 +53,13 @@ import com.blackv5.catstore.ui.components.CatAvatar
 import com.blackv5.catstore.ui.components.CatBanner
 import com.blackv5.catstore.ui.components.CatCard
 import com.blackv5.catstore.ui.components.CatConfirmDialog
+import com.blackv5.catstore.ui.components.CatDropdownMenu
+import com.blackv5.catstore.ui.components.CatMenuDivider
+import com.blackv5.catstore.ui.components.CatMenuItem
 import com.blackv5.catstore.ui.components.CatGlassScreen
 import com.blackv5.catstore.ui.components.CatPrimaryButton
 import com.blackv5.catstore.ui.components.CatSecondaryButton
+import com.blackv5.catstore.ui.components.CatSecondaryIconButton
 import com.blackv5.catstore.ui.components.CatTextButton
 import com.blackv5.catstore.ui.components.CatTopBar
 import com.blackv5.catstore.ui.components.EmptyState
@@ -73,6 +80,7 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
     val managed = remember(state.library) { state.library.filter { it.hasRepo && !it.updateAvailable } }
     val pending = state.pendingLinks
     var pendingDelete by remember { mutableStateOf<TrackedApp?>(null) }
+    var libraryMenu by remember { mutableStateOf(false) }
 
     val createManifest = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -87,7 +95,69 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
     }
 
     CatGlassScreen(
-        header = { CatTopBar(title = "Cat Store", subtitle = "从 GitHub 安装并跟踪你的 Android 应用") },
+        header = {
+            // 导入 / 导出 / 恢复都收到右上角，只在需要时展开；概览卡只保留「检查更新」，
+            // 避免一排按钮堆在卡片里把层级压平。
+            CatTopBar(
+                title = "Cat Store",
+                subtitle = "从 GitHub 安装并跟踪你的 Android 应用",
+            ) {
+                CatSecondaryIconButton(
+                    icon = Icons.Rounded.FileDownload,
+                    contentDescription = "导入应用",
+                    onClick = viewModel::openImport,
+                )
+                Box {
+                    CatSecondaryIconButton(
+                        icon = Icons.Rounded.MoreVert,
+                        contentDescription = "更多操作",
+                        onClick = { libraryMenu = true },
+                    )
+                    CatDropdownMenu(
+                        expanded = libraryMenu,
+                        onDismissRequest = { libraryMenu = false },
+                        title = "应用库",
+                        subtitle = "共 ${state.library.size} 个条目",
+                    ) {
+                        CatMenuItem(
+                            text = "导入应用",
+                            icon = Icons.Rounded.FileDownload,
+                            onClick = {
+                                libraryMenu = false
+                                viewModel.openImport()
+                            },
+                        )
+                        CatMenuDivider()
+                        CatMenuItem(
+                            text = "导出目录",
+                            icon = Icons.Rounded.Upload,
+                            onClick = {
+                                libraryMenu = false
+                                exportCatalog()
+                            },
+                        )
+                        CatMenuItem(
+                            text = "从清单恢复",
+                            icon = Icons.Rounded.Restore,
+                            onClick = {
+                                libraryMenu = false
+                                openManifest.launch(arrayOf("*/*"))
+                            },
+                        )
+                        CatMenuDivider()
+                        CatMenuItem(
+                            text = "检查更新",
+                            icon = Icons.Rounded.Refresh,
+                            enabled = !state.checking,
+                            onClick = {
+                                libraryMenu = false
+                                viewModel.checkUpdates()
+                            },
+                        )
+                    }
+                }
+            }
+        },
         bottomPadding = 150.dp,
     ) {
         if (state.checking && state.checkProgress.isNotEmpty()) {
@@ -139,8 +209,6 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         checking = state.checking,
                         onCheck = { viewModel.checkUpdates() },
                         onImport = viewModel::openImport,
-                        onImportCatalog = { openManifest.launch(arrayOf("*/*")) },
-                        onExportCatalog = ::exportCatalog,
                         onPending = viewModel::openImport,
                     )
                 }
@@ -236,8 +304,6 @@ private fun OverviewCard(
     checking: Boolean,
     onCheck: () -> Unit,
     onImport: () -> Unit,
-    onImportCatalog: () -> Unit,
-    onExportCatalog: () -> Unit,
     onPending: () -> Unit,
 ) {
     CatCard {
@@ -285,24 +351,6 @@ private fun OverviewCard(
                     onClick = onImport,
                     icon = Icons.Rounded.FileDownload,
                     modifier = Modifier.weight(1f),
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CatTextButton(
-                    text = "导出目录",
-                    onClick = onExportCatalog,
-                    icon = Icons.Rounded.Upload,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                CatTextButton(
-                    text = "从清单恢复",
-                    onClick = onImportCatalog,
-                    icon = Icons.Rounded.FileDownload,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

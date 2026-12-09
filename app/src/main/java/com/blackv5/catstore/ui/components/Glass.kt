@@ -1,13 +1,20 @@
 package com.blackv5.catstore.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -22,8 +29,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import dev.chrisbanes.haze.HazeDefaults
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
@@ -37,7 +42,7 @@ import dev.chrisbanes.haze.rememberHazeState
  * Haze 的工作原理是「把某一层内容录进 GraphicsLayer，再用 RenderEffect 做高斯模糊贴在浮层背后」，
  * 所以必须有「内容层」和「浮层」两个角色：
  * - 页面内容挂 [catHazeSource]，成为模糊源；
- * - 顶部栏 / 底部导航挂 [catGlass]，把背后的内容模糊后画在自己下面。
+ * - 顶部栏挂 [catGlass]，把背后的内容模糊后画在自己下面。
  *
  * 平台差异：真实模糊需要 Android 12（API 31）的 RenderEffect。更低版本
  * [HazeDefaults.blurEnabled] 返回 false，此时直接把源状态置空，浮层退化成不透明底色 ——
@@ -62,27 +67,33 @@ fun Modifier.catHazeSource(): Modifier {
  * 玻璃材质：裁剪 → 模糊 → 底色。
  *
  * 顺序不能反：clip 必须在 hazeEffect 之前，否则模糊结果是个不带圆角的方块。
+ *
+ * [blur] 为 false 时只画半透明底色，不挂 RenderEffect —— 底部导航这种「一直压在滚动内容上方」
+ * 的浮层用它：模糊层每帧都要跟着源内容重新录制，滚动时会出现明暗跳变（闪烁），
+ * 而静止的半透明材质同样有磨砂观感，且不会掉帧。
  */
 @Composable
 fun Modifier.catGlass(
     shape: Shape = RoundedCornerShape(0.dp),
     radius: Dp = 24.dp,
     alpha: Float = 0.62f,
+    blur: Boolean = true,
 ): Modifier {
     val state = LocalCatHaze.current
     val surface = MaterialTheme.colorScheme.surface
     val background = MaterialTheme.colorScheme.background
     var modifier = this.clip(shape)
-    modifier = if (state != null) {
+    modifier = if (state != null && blur) {
         modifier.hazeEffect(state) {
             backgroundColor = surface.copy(alpha = alpha)
             blurRadius = radius
-            noiseFactor = 0.03f
+            // 噪点是逐帧叠加的纹理，滚动时会被读成「闪」；玻璃本身靠模糊就够，这里关掉。
+            noiseFactor = 0f
             tints = listOf(HazeTint(background.copy(alpha = 0.16f)))
             fallbackTint = HazeTint(surface.copy(alpha = 0.97f))
         }
     } else {
-        modifier.background(surface.copy(alpha = 0.98f))
+        modifier.background(surface.copy(alpha = if (blur) 0.98f else 0.93f))
     }
     return modifier
 }
@@ -92,6 +103,9 @@ fun Modifier.catGlass(
  *
  * 顶栏高度用 [onSizeChanged] 量出来，再回填列表的顶部内边距 —— 这样顶栏内容（标题 + 副标题、
  * 或返回栏）怎么变都不用手写魔数高度。
+ *
+ * 沉浸式：顶栏玻璃一直画到状态栏下面（内容靠 [statusBarsPadding] 让位），列表底部额外让出
+ * 导航栏高度，否则最后一项会被小横条盖住。
  */
 @Composable
 fun CatGlassScreen(
@@ -103,10 +117,10 @@ fun CatGlassScreen(
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(10.dp),
     content: LazyListScope.() -> Unit,
 ) {
-    val haze = LocalCatHaze.current
     var headerHeightPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val headerHeight = with(density) { headerHeightPx.toDp() }
+    val navigationBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Box(modifier.fillMaxSize()) {
         LazyColumn(
@@ -115,7 +129,7 @@ fun CatGlassScreen(
                 start = horizontalPadding,
                 end = horizontalPadding,
                 top = topPadding + headerHeight,
-                bottom = bottomPadding,
+                bottom = bottomPadding + navigationBarHeight,
             ),
             verticalArrangement = verticalArrangement,
             content = content,
@@ -127,9 +141,26 @@ fun CatGlassScreen(
                 .onSizeChanged { headerHeightPx = it.height }
                 .catGlass(shape = RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp), alpha = 0.66f),
         ) {
-            header()
+            // 玻璃覆盖状态栏区域，内容下移，观感上「顶栏是透明的」。
+            Box(modifier = Modifier.statusBarsPadding()) {
+                header()
+            }
         }
-        // 避免 haze 未启用时列表第一项被顶栏压住时看不出边界
-        if (haze == null) Box(Modifier.fillMaxSize())
     }
+}
+
+/**
+ * 浮在滚动内容之上的不透明材质（底部导航用）。
+ *
+ * 不用模糊：底部导航会在滑动过程中反复重新录制模糊层，表现为连续闪烁；
+ * 这里用轻微透明的 surface + 顶部发丝线，观感接近磨砂且完全静止。
+ */
+@Composable
+fun Modifier.catQuietGlass(shape: Shape = RoundedCornerShape(0.dp)): Modifier {
+    val surface = MaterialTheme.colorScheme.surface
+    val outline = MaterialTheme.colorScheme.outlineVariant
+    return this
+        .clip(shape)
+        .background(surface.copy(alpha = 0.94f))
+        .border(1.dp, outline.copy(alpha = 0.55f), shape)
 }

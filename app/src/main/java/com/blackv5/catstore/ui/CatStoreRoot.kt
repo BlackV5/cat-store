@@ -1,9 +1,13 @@
 package com.blackv5.catstore.ui
 
+import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -22,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -30,7 +35,7 @@ import com.blackv5.catstore.ui.components.AppPickerDialog
 import com.blackv5.catstore.ui.components.AssetPickerDialog
 import com.blackv5.catstore.ui.components.LinkRepoDialog
 import com.blackv5.catstore.ui.components.LocalCatHaze
-import com.blackv5.catstore.ui.components.catGlass
+import com.blackv5.catstore.ui.components.catQuietGlass
 import com.blackv5.catstore.ui.components.rememberCatHazeState
 import com.blackv5.catstore.ui.screens.AboutScreen
 import com.blackv5.catstore.ui.screens.DetailScreen
@@ -38,7 +43,7 @@ import com.blackv5.catstore.ui.screens.DiscoverScreen
 import com.blackv5.catstore.ui.screens.ImportScreen
 import com.blackv5.catstore.ui.screens.LibraryScreen
 import com.blackv5.catstore.ui.screens.SettingsScreen
-import com.blackv5.catstore.ui.theme.catMiuixColors
+import com.blackv5.catstore.ui.theme.catMiuixColorsFor
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -48,6 +53,12 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val hazeState = rememberCatHazeState()
+    val darkTheme = LocalConfiguration.current.uiMode and
+        Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    // 配色对象必须在 recomposition 之间是同一个实例：每帧新建 Colors 会让整棵 Miuix 子树
+    // （含底部导航）重建，模糊层跟着重录，观感上就是闪烁。
+    val miuixColors = remember(darkTheme) { catMiuixColorsFor(darkTheme) }
+    val navigationBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     LaunchedEffect(state.message?.id) {
         val message = state.message ?: return@LaunchedEffect
@@ -62,13 +73,18 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
     // Miuix 的控件（开关、列表行、分组卡片、底部导航）靠 MiuixTheme 取色，
     // 这里用 Cat 的配色初始化，和 Material3 那套保持一致。
     CompositionLocalProvider(LocalCatHaze provides hazeState) {
-        MiuixTheme(colors = catMiuixColors()) {
+        MiuixTheme(colors = miuixColors) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.background),
             ) {
-                Scaffold(containerColor = Color.Transparent) { padding ->
+                // contentWindowInsets 置空：页面自己处理状态栏/导航栏内边距（顶栏玻璃要一直
+                // 画到状态栏下面，底栏要铺到手势条下面），Scaffold 再压一层就会留出空白边。
+                Scaffold(
+                    containerColor = Color.Transparent,
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                ) { padding ->
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -95,16 +111,20 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
                     }
                 }
 
-                // 提示条浮在导航之上，否则会被毛玻璃底栏压住。
+                // 提示条浮在导航之上，否则会被底栏压住。
                 SnackbarHost(
                     hostState = snackbarHostState,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 96.dp, start = 20.dp, end = 20.dp),
+                        .padding(
+                            start = 20.dp,
+                            end = 20.dp,
+                            bottom = 96.dp + navigationBarHeight,
+                        ),
                 )
 
                 if (state.overlay == null) {
-                    CatGlassBottomBar(
+                    CatBottomBar(
                         selected = state.tab,
                         onSelect = viewModel::selectTab,
                         modifier = Modifier.align(Alignment.BottomCenter),
@@ -120,11 +140,14 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
 }
 
 /**
- * 悬浮的毛玻璃底栏：内容从它下面滚过去，Haze 对滚过的卡片做真实高斯模糊。
- * 没有 Haze（Android 12 以下）时 [catGlass] 自动退回不透明材质。
+ * 悬浮底栏：顶部圆角，一直铺到屏幕最下沿（手势条下面），由 Miuix [NavigationBar] 自己
+ * 让出导航栏高度，所以图标不会被小横条压住，底盘又能盖住整条底部。
+ *
+ * 这里不用 Haze 模糊：底栏始终压在滚动列表上方，模糊层会随内容每帧重录，滑动时表现为
+ * 多次闪烁；换成静止的半透明材质后完全稳定，观感仍是磨砂。真正的模糊留给顶栏。
  */
 @Composable
-private fun CatGlassBottomBar(
+private fun CatBottomBar(
     selected: MainTab,
     onSelect: (MainTab) -> Unit,
     modifier: Modifier = Modifier,
@@ -132,13 +155,9 @@ private fun CatGlassBottomBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .catGlass(
-                shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-                radius = 28.dp,
-                alpha = 0.72f,
-            ),
+            .catQuietGlass(shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)),
     ) {
-        NavigationBar(color = Color.Transparent, showDivider = true) {
+        NavigationBar(color = Color.Transparent, showDivider = false) {
             NavigationBarItem(
                 selected = selected == MainTab.Library,
                 onClick = { onSelect(MainTab.Library) },

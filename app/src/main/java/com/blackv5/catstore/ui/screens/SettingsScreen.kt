@@ -3,6 +3,7 @@ package com.blackv5.catstore.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -301,10 +302,11 @@ private fun SettingsSwitchRow(
 }
 
 /**
- * 单个镜像：标题/模板 + 测试结果 + 启用开关 + 「⋯」菜单，底部一行是 API 代理开关。
+ * 单个镜像：一行标题 + 一行模板，右侧只留「启用开关」和「⋯」。
  *
- * 菜单原来的问题：五个纯文字项平铺，「删除」和「编辑」完全同色，容易误触。现在按
- * 「编辑 / 排序」分组，删除单独隔开并标红，API 状态用标签直接给出来。
+ * 之前每个镜像下面还挂一行「代理 GitHub API + 开关」，一行里挤了四个可点区域，
+ * 整组列表看起来像表单。现在测试、API、排序、删除全部收进「⋯」菜单，
+ * API 是否开启用标题旁的小标签表示，一眼能看出状态又不多占一行。
  */
 @Composable
 private fun MirrorRow(
@@ -322,19 +324,11 @@ private fun MirrorRow(
     var menuOpen by remember { mutableStateOf(false) }
     val apiCapable = mirror.template.contains("{url}")
 
-    Column {
+    Box {
         BasicComponent(
             title = mirror.name.ifBlank { "未命名镜像" },
             summary = mirror.template,
             endActions = {
-                IconButton(onClick = onTest) {
-                    Icon(
-                        imageVector = Icons.Rounded.Speed,
-                        contentDescription = "测试镜像",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
                 MiuixSwitch(checked = mirror.enabled, onCheckedChange = onEnabledChange)
                 IconButton(onClick = { menuOpen = true }) {
                     Icon(
@@ -345,75 +339,30 @@ private fun MirrorRow(
                     )
                 }
             },
-            bottomAction = {
-                Column(modifier = Modifier.padding(bottom = 2.dp)) {
-                    if (mirror.apiEnabled || test != null) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (mirror.apiEnabled) {
-                                CatMenuPill("数据镜像 · API")
-                            }
-                            if (test != null) {
-                                CatMenuPill(
-                                    text = test.message,
-                                    color = if (test.ok) {
-                                        MaterialTheme.colorScheme.secondary
-                                    } else {
-                                        MaterialTheme.colorScheme.error
-                                    },
-                                )
-                            }
-                        }
-                    }
-
+            bottomAction = if (mirror.apiEnabled || test != null) {
+                {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(bottom = 2.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Cloud,
-                            contentDescription = null,
-                            tint = if (apiCapable) {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                            },
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "代理 GitHub API",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (apiCapable) {
-                                    MaterialTheme.colorScheme.onSurface
+                        if (mirror.apiEnabled) {
+                            CatMenuPill("API 已代理")
+                        }
+                        if (test != null) {
+                            CatMenuPill(
+                                text = test.message,
+                                color = if (test.ok) {
+                                    MaterialTheme.colorScheme.secondary
                                 } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                    MaterialTheme.colorScheme.error
                                 },
-                            )
-                            Text(
-                                text = if (apiCapable) {
-                                    "搜索与 Release 请求也走此镜像"
-                                } else {
-                                    "此模板不含 {url}，无法代理 API"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        MiuixSwitch(
-                            checked = mirror.apiEnabled,
-                            onCheckedChange = onApiToggle,
-                            enabled = apiCapable,
-                        )
                     }
                 }
+            } else {
+                null
             },
         )
 

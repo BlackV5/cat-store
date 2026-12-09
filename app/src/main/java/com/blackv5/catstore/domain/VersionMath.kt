@@ -129,9 +129,39 @@ object VersionMath {
         }
     }
 
-    /** Best known version for a release: the tag first (it is authored), the file name second. */
+    /**
+     * Best known version for a release: **the asset file name first**, the tag second.
+     *
+     * Why the file name wins: the tag is whatever the maintainer typed, while the file name is
+     * produced by the build and is therefore much closer to the `versionName` baked into the APK.
+     * OMniDownload is the textbook case — tag `v1.7.65` ships `OmniDownloader-1.7.62-arm64-v8a.apk`,
+     * so trusting the tag makes the library advertise 1.7.65 while every install lands 1.7.62,
+     * and the app can never reach "up to date" (infinite update loop). PiliPlus does the same
+     * thing in the other direction: tag `2.2.0.2` with a `2.2.0+5598` artifact.
+     */
     fun pickVersion(tag: String?, assetName: String?): String? =
-        tagVersion(tag) ?: versionFromName(assetName)
+        versionFromName(assetName) ?: tagVersion(tag)
+
+    /**
+     * Whether the given file name carries a version of its own. When it does, callers can treat
+     * [pickVersion] as trustworthy; when it does not, the tag is the only signal and comparisons
+     * should stay conservative.
+     */
+    fun hasVersionInName(assetName: String?): Boolean = versionFromName(assetName) != null
+
+    /**
+     * Build/commit counter that some projects put after `+` (Flutter's `2.2.0+5598`).
+     *
+     * Used only as a tie-breaker when the numeric parts are equal: PiliPlus ships
+     * `2.2.0+5590` and `2.2.0+5598` under tags `2.2.0.1` / `2.2.0.2`, and those are genuinely
+     * different builds even though `versionName` is the same.
+     */
+    fun buildOf(raw: String?): Long? {
+        if (raw.isNullOrBlank()) return null
+        val plus = raw.indexOf('+')
+        if (plus < 0 || plus == raw.lastIndex) return null
+        return raw.substring(plus + 1).takeWhile { it.isDigit() }.toLongOrNull()
+    }
 
     /** Highest of the candidates that can actually be parsed; unparsable values are ignored. */
     fun highest(values: List<String?>): String? = values

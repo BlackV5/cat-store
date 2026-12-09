@@ -153,6 +153,13 @@ fun CatStoreTheme(
  */
 @Composable
 fun catMiuixColors(darkTheme: Boolean = isSystemInDarkTheme()): MiuixColors =
+    catMiuixColorsFor(darkTheme)
+
+/**
+ * 非 Composable 版本：配色对象要在 recomposition 之间保持同一实例，
+ * 所以调用方用 `remember(darkTheme) { catMiuixColorsFor(darkTheme) }` 缓存它。
+ */
+fun catMiuixColorsFor(darkTheme: Boolean): MiuixColors =
     if (darkTheme) {
         miuixDarkColorScheme(
             primary = Color(0xFFFFB59B),

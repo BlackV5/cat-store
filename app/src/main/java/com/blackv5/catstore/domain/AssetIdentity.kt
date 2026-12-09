@@ -70,6 +70,9 @@ object AssetPicker {
             .filter { abiRank(it.name, deviceAbis) > 0 }
             .sortedWith(
                 compareByDescending<ReleaseAsset> { abiRank(it.name, deviceAbis) }
+                    // 同一 Release 里既有 `xxx-1.7.62-arm64-v8a.apk` 又有 `xxx_LATEST.apk` 时，
+                    // 优先带版本号的那个：LATEST 这种名字没有版本信息，选它就只能退回 tag 猜版本。
+                    .thenByDescending { VersionMath.hasVersionInName(it.name) }
                     .thenByDescending { flavorRank(it.name) }
                     .thenByDescending { it.size }
                     .thenBy { it.name.lowercase() },
@@ -218,16 +221,36 @@ object UpdateResolver {
             app.installedVersionName.isNullOrBlank()
         if (neverInstalled) return true
 
-        val current = VersionMath.highest(listOf(app.installedTag, app.installedVersionName))
+        // 装的/候选是同一个文件（digest 一致）时，tag 说什么都不算新版本。
+        // 这条是「无限更新」的兜底：tag 与文件版本不一致的仓库（OMniDownload）在装完之后
+        // 若仍按 tag 比较会一直提示更新，而实际上文件根本没变。
+        if (!digestChanged(app, asset) && app.installedDigest != null && asset.digest != null) return false
+
+        // 已安装版本以系统报告的 versionName 为准，tag 只在 versionName 不可用时兜底。
+        // 以前把 tag 也塞进 max() 里，等于让「发布者随手写的 tag」参与真实版本比较，
+        // tag 虚高的仓库（v1.7.65 里装的是 1.7.62）会把后续正常版本全判成「不需要更新」。
+        val current = app.installedVersionName?.takeIf { VersionMath.isVersionLike(it) }
+            ?: VersionMath.tagVersion(app.installedTag)
         val candidate = VersionMath.pickVersion(tag, asset.name)
 
         if (candidate != null && current != null) {
             val delta = VersionMath.compare(candidate, current)
             if (delta != 0) return delta > 0
-            // 版本号相同：不再用「digest 不同」推断出新版本，除非确实是同一个 tag 重传的文件。
+            // 数字相同：先用 +build（Flutter 的 `2.2.0+5598`）区分同版本的不同构建。
+            val candidateBuild = VersionMath.buildOf(asset.name)
+            val installedBuild = VersionMath.buildOf(app.installedVersionName)
+            if (candidateBuild != null && installedBuild != null) {
+                return candidateBuild > installedBuild
+            }
+            // 预发布 Release 与已装版本同号时不算更新，否则打开「包含预发布」会一直提示覆盖。
             if (prerelease) return false
-            if (!VersionMath.tagsEqual(tag, app.installedTag)) return false
-            return digestChanged(app, asset)
+            // 同一个 tag 重新上传了文件：digest 上面已经确认变化，算更新。
+            if (VersionMath.tagsEqual(tag, app.installedTag)) return digestChanged(app, asset)
+            // 版本号没变但带了新的构建号、digest 也变了（PiliPlus 的 2.2.0.1 → 2.2.0.2 这类
+            // 同 versionName 重新构建）：算更新。digest 相同的情况在上面已经排除，
+            // 所以「只换 tag 不换文件」不会被误判。
+            if (candidateBuild != null && installedBuild == null) return true
+            return false
         }
 
         if (candidate == null) {

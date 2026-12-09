@@ -63,7 +63,7 @@ fun DiscoverScreen(state: StoreUiState, viewModel: StoreViewModel) {
 
     CatGlassScreen(
         header = { CatTopBar(title = "发现", subtitle = "检索 GitHub 上的 Android 应用") },
-        bottomPadding = 40.dp,
+        bottomPadding = 150.dp,
     ) {
 
         item {
