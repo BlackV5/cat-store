@@ -29,12 +29,13 @@ val appVersionName = versionProps.getProperty("versionName")?.trim().orEmpty().i
 
 android {
     namespace = "com.blackv5.catstore"
-    compileSdk = 35
+    compileSdk = 37
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "com.blackv5.catstore"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersionName
         resourceConfigurations += listOf("zh", "en")
@@ -97,12 +98,12 @@ kotlin {
 }
 
 dependencies {
-    implementation("androidx.core:core-ktx:1.15.0")
-    implementation("androidx.activity:activity-compose:1.10.1")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
 
-    implementation(platform("androidx.compose:compose-bom:2025.04.01"))
+    implementation(platform("androidx.compose:compose-bom:2025.11.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
@@ -114,6 +115,12 @@ dependencies {
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
+
+    // 毛玻璃：Haze 用 RenderEffect 抓取背后图层做真实模糊（API 31+，低版本自动降级）。
+    implementation("dev.chrisbanes.haze:haze:1.7.2")
+    // Miuix 组件库：开关、列表行、分组卡片等控件统一观感。
+    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.1")
+    implementation("top.yukonga.miuix.kmp:miuix-icons:0.9.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

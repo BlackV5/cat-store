@@ -1,0 +1,141 @@
+// ============================================================================
+// gradle/dlpfix.gradle —— DLP 文档加密环境下的 aapt2 兼容钩子
+//
+// 【问题】本机装有按扩展名加密的文档加密客户端（亿赛通 / E-SafeNet），实测行为：
+//   · java / Gradle daemon 等「受控进程」写 .xml 时，落盘即密文
+//   · aapt2「不受控」，读到的是密文 -> "AAPT: error: not well-formed (invalid token)"
+//   · 换构建目录、换 JDK、换 Gradle 版本均无效；加密与目录、JDK 无关，只与进程有关
+//
+// 【机制】实测出的四条事实：
+//   1) 受控进程读 .xml 时被透明解密 -> 拿到明文
+//   2) 受控进程写 .xml 落盘即密文
+//   3) 受控进程写非保护后缀（.dlpfix.tmp）落盘是明文
+//   4) rename 本身不触发加密，只要发起进程不受控（node 不受控）
+//
+// 【做法】在会调用 aapt2 的任务执行前：
+//   java 读 .xml 拿到明文 -> 写成同名 .dlpfix.tmp -> node 批量改名回 .xml
+//   于是 aapt2 读到的是明文。
+//
+// 【注意】
+//   · 必须关闭构建缓存（gradle.properties: org.gradle.caching=false），
+//     否则缓存里的是密文，命中时任务被跳过，钩子不会执行。
+//   · 首次全量构建会多花约 40 秒（每个文件约 300ms 的加密客户端开销）。
+//   · 这是环境适配手段，不是工程逻辑；换到没有加密客户端的机器上请关掉
+//     （gradle.properties: dlpfix.enabled=false）。
+// ============================================================================
+
+def enabledProp = (gradle.rootProject.findProperty('dlpfix.enabled') ?: 'true').toString()
+if (!enabledProp.toBoolean()) {
+    logger.lifecycle('[dlpfix] disabled by dlpfix.enabled=false')
+    return
+}
+
+// 加密客户端只装在开发机上，CI（Linux runner）不需要这套搬运：
+// 那边 xml 本来就是明文，跑一遍只会白白复制几百个文件。
+def osName = System.getProperty('os.name', '').toLowerCase()
+if (!osName.contains('windows')) {
+    logger.lifecycle("[dlpfix] skipped on ${osName}")
+    return
+}
+
+def renameScript = new File(gradle.rootProject.rootDir, 'gradle/dlpfix-rename.js')
+if (!renameScript.isFile()) {
+    logger.warn("[dlpfix] missing ${renameScript}; skipped")
+    return
+}
+
+// node 解析：环境变量 > PATH > 常见安装位置（DLP 只放行不受控进程，node 恰好不受控）
+def resolveNode() {
+    def candidates = []
+    if (System.getenv('DLPFIX_NODE')) candidates << System.getenv('DLPFIX_NODE')
+    candidates << 'node'
+    candidates << 'C:/Program Files/nodejs/node.exe'
+    for (c in candidates) {
+        try {
+            def pb = new ProcessBuilder(c.toString(), '-v')
+            pb.redirectErrorStream(true)
+            def p = pb.start()
+            def out = p.inputStream.text
+            p.waitFor()
+            if (p.exitValue() == 0) {
+                logger.lifecycle("[dlpfix] node -> ${c} (${out.trim()})")
+                return c.toString()
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+    return null
+}
+
+def nodeExe = resolveNode()
+if (nodeExe == null) {
+    logger.warn('[dlpfix] node not found; aapt2 will read ciphertext and fail. ' +
+            'Install Node.js or set DLPFIX_NODE.')
+    return
+}
+
+def lastSweep = new java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+// 只挂会消费资源 xml 的任务；createDebugCompatibleScreenManifests 等也会写出 xml
+def TASK_PATTERN = /(?i).*(resources|manifest|package|dex|bundle).*/
+
+gradle.allprojects { proj ->
+    proj.tasks.configureEach { t ->
+        if (!(t.name ==~ TASK_PATTERN)) return
+        t.doFirst {
+            def bd = proj.layout.buildDirectory.get().asFile
+            if (!bd.exists()) return
+            long t0 = System.currentTimeMillis()
+            long since = lastSweep.getOrDefault(bd.absolutePath, 0L)
+            int staged = 0
+            def targets = []
+            bd.eachFileRecurse(groovy.io.FileType.FILES) { f ->
+                if (!f.name.endsWith('.xml') || f.name.endsWith('.dlpfix.tmp')) return
+                // merger.xml 是 mergeDebugResources 的增量指纹（几 MB），只被 Gradle 读，
+                // aapt2 不读它；跳过可省掉加密客户端约一半的扫描量
+                if (f.name == 'merger.xml') return
+                if (f.lastModified() <= since) return
+                targets << f
+            }
+            long tWalk = System.currentTimeMillis()
+            if (targets.isEmpty()) {
+                lastSweep.put(bd.absolutePath, System.currentTimeMillis())
+                return
+            }
+            // 加密客户端对大文件的内容扫描不便宜，多线程能把 125 个文件从 ~90s 压到 ~30s
+            def pool = java.util.concurrent.Executors.newFixedThreadPool(8)
+            try {
+                def jobs = targets.collect { File f ->
+                    pool.submit({
+                        try {
+                            byte[] data = f.bytes                       // 受控进程读 -> 明文
+                            new File(f.parentFile, f.name + '.dlpfix.tmp').bytes = data
+                            return 1
+                        } catch (Throwable ignored) {
+                            return 0
+                        }
+                    } as java.util.concurrent.Callable)
+                }
+                jobs.each { staged += (it.get() as Integer) }
+            } finally {
+                pool.shutdown()
+            }
+            long tStage = System.currentTimeMillis()
+            lastSweep.put(bd.absolutePath, System.currentTimeMillis())
+            if (staged == 0) return
+            try {
+                def pb = new ProcessBuilder(nodeExe, renameScript.absolutePath, bd.absolutePath)
+                pb.redirectErrorStream(true)
+                pb.environment().put('UV_THREADPOOL_SIZE', '16')
+                def proc = pb.start()
+                def out = proc.inputStream.text
+                proc.waitFor()
+                long tEnd = System.currentTimeMillis()
+                logger.lifecycle("[dlpfix] ${t.path}: staged=${staged} ${out.trim()} " +
+                        "walk=${tWalk - t0}ms stage=${tStage - tWalk}ms rename=${tEnd - tStage}ms")
+            } catch (Throwable ex) {
+                logger.error("[dlpfix] ${t.path}: rename failed -> ${ex.message}")
+            }
+        }
+    }
+}

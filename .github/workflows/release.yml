@@ -30,7 +30,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
       - name: Ensure Android SDK
         run: |
@@ -44,8 +44,8 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
 
           NEED=()
-          [ -d "$SDK/platforms/android-35" ] || NEED+=("platforms;android-35")
-          [ -d "$SDK/build-tools/35.0.0" ] || NEED+=("build-tools;35.0.0")
+          [ -d "$SDK/platforms/android-37.0" ] || NEED+=("platforms;android-37.0")
+          [ -d "$SDK/build-tools/36.0.0" ] || NEED+=("build-tools;36.0.0")
 
           if [ "${#NEED[@]}" -gt 0 ]; then
             SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
@@ -56,7 +56,7 @@ jobs:
             yes | "$SDKMGR" --sdk_root="$SDK" --licenses > /dev/null 2>&1 || true
             "$SDKMGR" --sdk_root="$SDK" "${NEED[@]}"
           else
-            echo "runner 已预装 android-35 与 build-tools 35.0.0，跳过下载"
+            echo "runner 已预装 android-37.0 与 build-tools 36.0.0，跳过下载"
           fi
 
           echo "platforms:   $(ls "$SDK/platforms")"
