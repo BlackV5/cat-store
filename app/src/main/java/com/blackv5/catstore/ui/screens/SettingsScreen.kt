@@ -3,6 +3,10 @@ package com.blackv5.catstore.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,12 +19,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Speed
@@ -33,14 +36,23 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.blackv5.catstore.BuildConfig
 import com.blackv5.catstore.data.MirrorResolver
 import com.blackv5.catstore.domain.MirrorSetting
@@ -57,6 +69,7 @@ import com.blackv5.catstore.ui.components.CatPrimaryButton
 import com.blackv5.catstore.ui.components.CatSecondaryButton
 import com.blackv5.catstore.ui.components.CatTextButton
 import com.blackv5.catstore.ui.components.CatTopBar
+import kotlin.math.abs
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -105,7 +118,7 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
             SettingsCard {
                 BasicComponent(
                     title = "按顺序尝试已启用的镜像",
-                    summary = "全部失败后回退直连 GitHub；长按镜像行可编辑、测试或删除",
+                    summary = "全部失败后回退直连 GitHub；长按行编辑/测试/删除，长按 ☰ 拖动排序",
                     endActions = {
                         CatMenuPill(text = "${state.settings.mirrors.count { it.enabled }} 个启用")
                     },
@@ -118,20 +131,54 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         summary = "当前只使用直连",
                     )
                 } else {
-                    state.settings.mirrors.forEachIndexed { index, mirror ->
+                    // 排序改成「长按 ☰ 拖动」：菜单里的上移/下移要点两次才能挪一格，
+                    // 而且看不出来挪到哪。拖动时行会跟着手指走，松手即落位。
+                    val mirrors = state.settings.mirrors
+                    var draggingId by remember { mutableStateOf<String?>(null) }
+                    var dragOffset by remember { mutableFloatStateOf(0f) }
+                    val rowHeights = remember { mutableStateMapOf<String, Int>() }
+
+                    mirrors.forEach { mirror ->
                         SettingsDivider()
                         MirrorRow(
                             mirror = mirror,
                             test = state.mirrorTests[mirror.id],
-                            canMoveUp = index > 0,
-                            canMoveDown = index < state.settings.mirrors.lastIndex,
+                            dragging = draggingId == mirror.id,
+                            dragOffset = if (draggingId == mirror.id) dragOffset else 0f,
+                            onMeasured = { rowHeights[mirror.id] = it },
+                            onDragStart = {
+                                draggingId = mirror.id
+                                dragOffset = 0f
+                            },
+                            onDrag = { delta ->
+                                if (draggingId == mirror.id) {
+                                    dragOffset += delta
+                                    val index = mirrors.indexOfFirst { it.id == mirror.id }
+                                    val neighbourDelta = if (dragOffset > 0f) 1 else if (dragOffset < 0f) -1 else 0
+                                    val neighbour = mirrors.getOrNull(index + neighbourDelta)
+                                    val height = neighbour?.let { rowHeights[it.id] } ?: 0
+                                    if (index < 0 || neighbour == null || height <= 0) {
+                                        // 已经顶到列表两端（或还没量到高度），不再积累位移，
+                                        // 否则整行会滑出卡片。
+                                        dragOffset = 0f
+                                    } else if (abs(dragOffset) > height) {
+                                        // 越过相邻行的高度才换位，换位后扣掉这一行的高度，
+                                        // 视觉上正好衔接，不会跳。
+                                        viewModel.moveMirror(mirror.id, neighbourDelta)
+                                        dragOffset -= height * neighbourDelta
+                                    }
+                                }
+                            },
+                            onDragEnd = {
+                                draggingId = null
+                                dragOffset = 0f
+                            },
                             onEnabledChange = { enabled ->
                                 viewModel.setMirrorEnabled(mirror.id, enabled)
                             },
                             onTest = { viewModel.testMirror(mirror) },
                             onApiToggle = { viewModel.setMirrorApi(mirror.id, it) },
                             onEdit = { editing = mirror },
-                            onMove = { delta -> viewModel.moveMirror(mirror.id, delta) },
                             onDelete = { viewModel.deleteMirror(mirror.id) },
                         )
                     }
@@ -287,41 +334,90 @@ private fun SettingsSwitchRow(
 }
 
 /**
- * 单个镜像：一行标题 + 一行模板，右侧只留「启用开关」和「⋯」。
+ * 单个镜像：左侧 ☰ 拖动手柄 + 标题/模板 + 右侧启用开关。
  *
  * 之前每个镜像下面还挂一行「代理 GitHub API + 开关」，一行里挤了四个可点区域，
- * 整组列表看起来像表单。现在测试、API、排序、删除全部收进「⋯」菜单，
+ * 整组列表看起来像表单。现在测试、API、删除收进「⋯」菜单（长按整行打开），
  * API 是否开启用标题旁的小标签表示，一眼能看出状态又不多占一行。
+ *
+ * 排序从菜单里的「上移/下移」换成手柄拖动：前者每点一次只挪一格、还得重开菜单，
+ * 后者按住 ☰ 就能连续上下拖。手柄在按下时就把事件吃掉，避免和整行的长按菜单抢。
  */
 @Composable
 private fun MirrorRow(
     mirror: MirrorSetting,
     test: MirrorTestResult?,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
+    dragging: Boolean,
+    dragOffset: Float,
+    onMeasured: (Int) -> Unit,
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
     onEnabledChange: (Boolean) -> Unit,
     onTest: () -> Unit,
     onApiToggle: (Boolean) -> Unit,
     onEdit: () -> Unit,
-    onMove: (Int) -> Unit,
     onDelete: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val apiCapable = mirror.template.contains("{url}")
+    val haptic = LocalHapticFeedback.current
+    // 拖动回调在手势块里被长期持有，用 rememberUpdatedState 保证拿到最新闭包（列表已换位）。
+    val dragStartLatest by rememberUpdatedState(onDragStart)
+    val dragLatest by rememberUpdatedState(onDrag)
+    val dragEndLatest by rememberUpdatedState(onDragEnd)
+    val enabledLatest by rememberUpdatedState(onEnabledChange)
 
-    // 长按整行打开菜单：镜像行右侧不再挂「⋯」，一行只留名称、模板和启用开关，
-    // 需要编辑/测试/代理/排序/删除时按住这一行即可。
-    BasicComponent(
-        modifier = Modifier.combinedClickable(
-            onClick = {},
-            onLongClick = { menuOpen = true },
-            onLongClickLabel = "镜像设置",
-        ),
-        title = mirror.name.ifBlank { "未命名镜像" },
-        summary = mirror.template,
-        endActions = {
-            MiuixSwitch(checked = mirror.enabled, onCheckedChange = onEnabledChange)
-        },
+    Box(
+        modifier = Modifier
+            .zIndex(if (dragging) 1f else 0f)
+            .graphicsLayer { translationY = dragOffset }
+            .onGloballyPositioned { onMeasured(it.size.height) },
+    ) {
+        BasicComponent(
+            modifier = Modifier.combinedClickable(
+                onClick = {},
+                onLongClick = { menuOpen = true },
+                onLongClickLabel = "镜像设置",
+            ),
+            title = mirror.name.ifBlank { "未命名镜像" },
+            summary = mirror.template,
+            startAction = {
+                Icon(
+                    imageVector = Icons.Rounded.DragHandle,
+                    contentDescription = "长按拖动排序",
+                    tint = if (dragging) {
+                        MaterialTheme.colorScheme.secondary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    },
+                    modifier = Modifier
+                        .size(24.dp)
+                        .pointerInput(mirror.id) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                // 先吃掉按下，整行的 combinedClickable 就不会再判成长按菜单。
+                                down.consume()
+                                val longPress = awaitLongPressOrCancellation(down.id)
+                                if (longPress != null) {
+                                    longPress.consume()
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    dragStartLatest()
+                                    drag(longPress.id) { change ->
+                                        val dy = change.position.y - change.previousPosition.y
+                                        change.consume()
+                                        dragLatest(dy)
+                                    }
+                                    dragEndLatest()
+                                }
+                            }
+                        }
+                        .padding(horizontal = 4.dp),
+                )
+            },
+            endActions = {
+                MiuixSwitch(checked = mirror.enabled, onCheckedChange = { enabledLatest(it) })
+            },
         bottomAction = if (mirror.apiEnabled || test != null) {
             {
                 Row(
@@ -347,7 +443,8 @@ private fun MirrorRow(
         } else {
             null
         },
-    )
+        )
+    }
 
     CatCenterMenu(
         visible = menuOpen,
@@ -408,32 +505,13 @@ private fun MirrorRow(
         )
         CatMenuDivider()
         CatMenuItem(
-            text = "上移",
-            icon = Icons.Rounded.ArrowUpward,
-            enabled = canMoveUp,
+            text = "删除镜像",
+            icon = Icons.Rounded.Delete,
+            danger = true,
             onClick = {
                 menuOpen = false
-                onMove(-1)
+                onDelete()
             },
-        )
-        CatMenuItem(
-            text = "下移",
-            icon = Icons.Rounded.ArrowDownward,
-            enabled = canMoveDown,
-            onClick = {
-                menuOpen = false
-                onMove(1)
-            },
-        )
-        CatMenuDivider()
-        CatMenuItem(
-        text = "删除镜像",
-        icon = Icons.Rounded.Delete,
-        danger = true,
-        onClick = {
-            menuOpen = false
-            onDelete()
-        },
         )
     }
 }

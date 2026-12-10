@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -162,11 +164,21 @@ fun CatCenterMenu(
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Box(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 44.dp),
+            // 窗口是全屏的（usePlatformDefaultWidth = false），系统层面没有「外部」可点，
+            // 所以遮罩区要自己吃掉点击当作关闭；卡片本身再吃掉点击，避免穿透到遮罩。
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(onDismissRequest) {
+                    detectTapGestures(onTap = { onDismissRequest() })
+                }
+                .padding(horizontal = 44.dp),
             contentAlignment = Alignment.Center,
         ) {
             Column(
                 modifier = Modifier
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { })
+                    }
                     .fillMaxWidth()
                     .widthIn(max = 340.dp)
                     .clip(RoundedCornerShape(20.dp))
