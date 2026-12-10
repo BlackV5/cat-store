@@ -11,6 +11,7 @@ import com.blackv5.catstore.data.ApiException
 import com.blackv5.catstore.data.DownloadException
 import com.blackv5.catstore.data.ImportException
 import com.blackv5.catstore.data.RepoRef
+import com.blackv5.catstore.diagnostics.Diagnostics
 import com.blackv5.catstore.domain.AssetIdentity
 import com.blackv5.catstore.domain.AssetPicker
 import com.blackv5.catstore.domain.AutoMatchItem
@@ -49,6 +50,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
     private val installJobs = mutableMapOf<String, Job>()
     private var searchJob: Job? = null
     private var checkJob: Job? = null
+    private var matchJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -124,6 +126,9 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     fun closeOverlay() {
+        // 退出页面就停掉还在跑的匹配：继续跑会在界面关闭后写入库，用户看不到发生了什么。
+        matchJob?.cancel()
+        matchJob = null
         _state.update {
             it.copy(
                 overlay = null,
@@ -146,6 +151,13 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             it.copy(overlay = Overlay.About, selfUpdate = current)
         }
     }
+
+    fun openDiagnostics() {
+        _state.update { it.copy(overlay = Overlay.Diagnostics) }
+    }
+
+    /** 页面内的轻提示（复制、导出结果），和业务提示共用同一条 Snackbar。 */
+    fun notify(text: String) = postMessage(text)
 
     fun openApp(packageName: String) {
         if (!graph.installer.launch(packageName)) {
@@ -712,7 +724,8 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             _state.update { it.copy(importState = it.importState.copy(error = "请先选择要导入的应用")) }
             return
         }
-        viewModelScope.launch {
+        matchJob?.cancel()
+        matchJob = viewModelScope.launch {
             _state.update {
                 it.copy(
                     importState = it.importState.copy(
@@ -777,6 +790,22 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                 delay(180)
             }
             _state.update { it.copy(importState = it.importState.copy(matching = false, matchProgress = "")) }
+            val finished = _state.value.importState
+            Diagnostics.info(
+                "IMPORT",
+                "匹配完成 · 结果 ${finished.matches.size} 条 · 待入库 ${finished.selectedMatches.size} 条",
+                finished.matches.joinToString("\n") {
+                    "${it.label} → ${it.chosenRepo?.fullName ?: "无候选"}${it.error?.let { e -> "（$e）" } ?: ""}"
+                },
+            )
+            // 匹配完直接入库：这一步以前要用户再点一次「导入」，是整条流程里最没信息量的点击。
+            // 关掉自动导入的开关后仍然保留逐条确认。
+            if (finished.autoImport && finished.selectedMatches.isNotEmpty()) {
+                // runImport 会一次性切到 importing，中间不经过「匹配结果」那一帧，列表不会闪。
+                runImport(automatic = true)
+            } else {
+                _state.update { it.copy(importState = it.importState.copy(matching = false, matchProgress = "")) }
+            }
         }
     }
 
@@ -798,6 +827,37 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             val next = if (packageName in picked) picked - packageName else picked + packageName
             current.copy(importState = current.importState.copy(selectedMatches = next))
         }
+    }
+
+    /** 关闭自动导入后出现的批量选择：一次勾上/取消当前所有匹配结果。 */
+    fun toggleAllMatches() {
+        // 已在库的条目默认不参与：再导一次只是覆盖同一份记录，白白多一轮请求。
+        val libraryPackages = graph.library.apps.value.map { it.packageName }.toSet()
+        _state.update { current ->
+            val selectable = current.importState.matches
+                .filterNot { it.packageName in libraryPackages }
+                .map { it.packageName }
+                .toSet()
+            val next = if (current.importState.selectedMatches.containsAll(selectable)) {
+                emptySet()
+            } else {
+                selectable
+            }
+            current.copy(importState = current.importState.copy(selectedMatches = next))
+        }
+    }
+
+    /** 匹配阶段的中断：批量导入会发不少请求，用户想随时停下时不该只能杀进程。 */
+    fun cancelAutoMatch() {
+        if (matchJob?.isActive != true) return
+        matchJob?.cancel()
+        matchJob = null
+        Diagnostics.warn("IMPORT", "用户停止了自动匹配")
+        _state.update {
+            it.copy(importState = it.importState.copy(matching = false, matchProgress = ""))
+        }
+        // 用轻提示而不是错误横幅：主动停止不是故障。
+        postMessage("已停止匹配")
     }
 
     fun clearImportSelection() {
@@ -928,14 +988,26 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     fun confirmImport() {
-        confirmAuto()
+        runImport(automatic = false)
     }
 
-    private fun confirmAuto() {
+    /** 关掉以后回到逐条确认：匹配完先看结果，再决定入库哪些。 */
+    fun setAutoImport(enabled: Boolean) {
+        _state.update { it.copy(importState = it.importState.copy(autoImport = enabled)) }
+    }
+
+    /**
+     * 入库的唯一实现。自动与手动共用一条路径，差别只有两点：
+     * 谁触发，以及校验失败时是否弹错（自动流程把它写进报告，不打断）。
+     */
+    private fun runImport(automatic: Boolean) {
         val importUi = _state.value.importState
+        if (importUi.importing) return
         val rows = importUi.matches.filter { it.packageName in importUi.selectedMatches }
         if (rows.isEmpty()) {
-            _state.update { it.copy(importState = it.importState.copy(error = "请至少勾选一个要导入的应用")) }
+            if (!automatic) {
+                _state.update { it.copy(importState = it.importState.copy(error = "请至少勾选一个要导入的应用")) }
+            }
             return
         }
         viewModelScope.launch {
@@ -943,12 +1015,20 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                 it.copy(
                     importState = it.importState.copy(
                         importing = true,
+                        // 从匹配直接切过来时，matching 还开着：一起改掉才能一次刷新到「正在入库」。
+                        matching = false,
+                        matchProgress = "",
                         error = null,
                         report = null,
                         importProgress = "0/${rows.size}",
                     ),
                 )
             }
+            Diagnostics.info(
+                "IMPORT",
+                "开始入库 ${rows.size} 个（${if (automatic) "匹配后自动" else "手动确认"}）",
+                rows.joinToString("\n") { "${it.label} → ${it.chosenRepo?.fullName ?: "未匹配仓库"}" },
+            )
             val details = mutableListOf<String>()
             var linked = 0
             var pending = 0
@@ -961,7 +1041,8 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                     null
                 } else {
                     try {
-                        graph.importer.validateRepo(repo.owner, repo.name, graph.deviceAbis)
+                        // 候选本来就来自搜索结果，直接把 summary 传进去，省掉一次仓库详情请求。
+                        graph.importer.validateRepo(repo.owner, repo.name, graph.deviceAbis, known = repo)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (t: Throwable) {
@@ -972,7 +1053,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                 val entry = if (candidate != null) appFromMatch(row, candidate) else pendingEntry(row)
                 graph.library.upsert(entry)
                 if (entry.hasRepo) linked++ else pending++
-                delay(60)
+                delay(40)
             }
             _state.update {
                 it.copy(
@@ -986,6 +1067,11 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                     ),
                 )
             }
+            Diagnostics.info(
+                "IMPORT",
+                "入库完成 · 关联 $linked · 待关联 $pending · 失败 ${details.size}",
+                details.takeIf { it.isNotEmpty() }?.joinToString("\n"),
+            )
             postMessage("已关联 $linked 个，待关联 $pending 个")
         }
     }

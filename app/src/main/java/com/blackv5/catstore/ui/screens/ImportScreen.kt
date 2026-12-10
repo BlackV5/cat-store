@@ -20,7 +20,9 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,8 +35,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.blackv5.catstore.domain.AutoMatchItem
+import com.blackv5.catstore.domain.ImportReport
 import com.blackv5.catstore.domain.InstalledAppInfo
 import com.blackv5.catstore.domain.TrackedApp
+import com.blackv5.catstore.ui.ImportUiState
 import com.blackv5.catstore.ui.StoreUiState
 import com.blackv5.catstore.ui.StoreViewModel
 import com.blackv5.catstore.ui.components.CatBanner
@@ -54,8 +58,12 @@ import com.blackv5.catstore.ui.components.PackageIcon
 import com.blackv5.catstore.ui.components.StatusPill
 
 /**
- * 导入只有两步：选应用（选完自动检索）→ 勾选要入库的条目并导入。
- * 已入库与未入库用状态标签区分，已入库的默认不勾选。
+ * 导入是一条单线流程：选应用 → 自动匹配 → 自动入库 → 看结果。
+ *
+ * 以前「匹配结果」是一张需要用户再确认一次的清单，可点开每一项换仓库、取消勾选，
+ * 但绝大多数情况下默认候选就是对的，那一步只是让流程看起来可控，实际只是多一次点击。
+ * 现在默认匹配完直接入库，把「逐条确认」降级成页面底部的一个开关：
+ * 需要挑剔的时候再打开它，结果列表才会出现。
  */
 @Composable
 fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
@@ -72,6 +80,7 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
     val chosen = importState.chosenApps
     val pending = state.pendingLinks
     val matched = importState.matches
+    val report = importState.report
     val alreadyInLibrary = remember(state.library) { state.library.map { it.packageName }.toSet() }
     val pickCount = importState.selectedMatches.size
     var pendingDelete by remember { mutableStateOf<TrackedApp?>(null) }
@@ -80,80 +89,34 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
         header = {
             CatOverlayHeader(
                 title = "导入应用",
-                subtitle = "选择已安装应用，自动匹配 GitHub 仓库",
+                subtitle = "选好应用后自动匹配并入库",
                 onBack = viewModel::closeOverlay,
             )
         },
         bottomPadding = 40.dp,
     ) {
+        when {
+            importState.running -> item { ImportProgressCard(importState, viewModel) }
 
-        if (chosen.isEmpty()) {
-            item {
-                CatCard {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "还没有选择应用",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = "从已安装应用里勾选，可以一次选多个。",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                        CatPrimaryButton(
-                            text = "选择应用",
-                            onClick = viewModel::openAppPicker,
-                            icon = Icons.Rounded.Add,
-                            modifier = Modifier.padding(top = 12.dp),
-                            loading = importState.installedLoading,
-                        )
-                    }
-                }
+            report != null -> item {
+                ImportReportCard(
+                    report = report,
+                    onDone = viewModel::closeOverlay,
+                    onContinue = viewModel::dismissImportReport,
+                )
             }
-        } else {
-            item {
-                CatCard {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "已选 ${chosen.size} 个应用",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f),
-                            )
-                            CatTextButton(text = "重新选择", onClick = viewModel::openAppPicker)
-                        }
-                        chosen.take(6).forEach { app ->
-                            ChosenAppRow(
-                                app = app,
-                                inLibrary = app.packageName in alreadyInLibrary,
-                                onRemove = { viewModel.removeSelected(app.packageName) },
-                            )
-                        }
-                        if (chosen.size > 6) {
-                            Text(
-                                text = "另有 ${chosen.size - 6} 个",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 4.dp),
-                            )
-                        }
-                        if (!importState.matching && matched.isEmpty()) {
-                            CatSecondaryButton(
-                                text = "重新匹配",
-                                onClick = viewModel::startAutoMatch,
-                                modifier = Modifier.padding(top = 10.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        }
 
-        if (importState.matching) {
-            item { CatBanner(text = "正在匹配 GitHub 仓库 ${importState.matchProgress}") }
+            else -> item {
+                ImportStartCard(
+                    importState = importState,
+                    chosen = chosen,
+                    inLibrary = alreadyInLibrary,
+                    onPick = viewModel::openAppPicker,
+                    onRemove = { viewModel.removeSelected(it) },
+                    onRematch = viewModel::startAutoMatch,
+                    onToggleAuto = viewModel::setAutoImport,
+                )
+            }
         }
 
         val importError = importState.error
@@ -161,14 +124,24 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
             item { CatBanner(text = importError, tone = CatBannerTone.Error) }
         }
 
-        if (matched.isNotEmpty()) {
+        // 关掉自动导入时才会走到这里：匹配结果 + 全量导入按钮。
+        if (!importState.running && matched.isNotEmpty()) {
             item {
-                Text(
-                    text = "匹配结果",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "匹配结果 · ${matched.size}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.weight(1f),
+                    )
+                    CatTextButton(
+                        text = if (pickCount > 0) "全不选" else "全选",
+                        onClick = viewModel::toggleAllMatches,
+                    )
+                }
             }
 
             items(items = matched, key = { it.packageName }) { item ->
@@ -190,16 +163,12 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "待导入 $pickCount 个",
+                                text = "确认导入 $pickCount 个",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = if (importState.importing) {
-                                    "正在导入 ${importState.importProgress}"
-                                } else {
-                                    "已入库的条目默认跳过"
-                                },
+                                text = "已入库的条目默认跳过",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -208,44 +177,7 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
                             text = "导入",
                             onClick = viewModel::confirmImport,
                             enabled = pickCount > 0,
-                            loading = importState.importing,
                         )
-                    }
-                }
-            }
-        }
-
-        val report = importState.report
-        if (report != null) {
-            item {
-                CatCard {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "导入完成",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = "新增 ${report.imported} · 跳过 ${report.skipped} · 失败 ${report.failed}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                        report.details.take(5).forEach { line ->
-                            Text(
-                                text = "· $line",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.padding(top = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            CatPrimaryButton(text = "完成", onClick = viewModel::closeOverlay)
-                            CatTextButton(text = "继续导入", onClick = viewModel::dismissImportReport)
-                        }
                     }
                 }
             }
@@ -280,21 +212,18 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
         }
 
         item {
-            Text(
-                text = "清单",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(top = 6.dp),
-            )
-        }
-
-        item {
             CatCard {
                 Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "清单文件",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                     Text(
                         text = "导入或导出 .catpack（JSON），按包名合并，重复条目自动跳过。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
                     )
                     Row(
                         modifier = Modifier.padding(top = 12.dp),
@@ -328,6 +257,210 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
             onDismiss = { pendingDelete = null },
         )
     }
+}
+
+/**
+ * 首屏卡片：一个主入口 + 一个开关，不做别的。
+ *
+ * 开关放在这里是刻意的——它是「要不要多一次确认」的全局偏好，
+ * 不属于任何一个应用，藏在设置页里没人找得到。
+ */
+@Composable
+private fun ImportStartCard(
+    importState: ImportUiState,
+    chosen: List<InstalledAppInfo>,
+    inLibrary: Set<String>,
+    onPick: () -> Unit,
+    onRemove: (String) -> Unit,
+    onRematch: () -> Unit,
+    onToggleAuto: (Boolean) -> Unit,
+) {
+    CatCard {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = if (chosen.isEmpty()) "从已安装应用开始" else "已选 ${chosen.size} 个应用",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = if (chosen.isEmpty()) {
+                    "勾选应用后自动按名称找到 GitHub 仓库，并把当前版本记成基线。" +
+                        "找不到仓库的先入库，之后随时可以补上。"
+                } else {
+                    "确认后会依次匹配仓库并直接入库，不需要再点一次确认。"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+
+            chosen.take(5).forEach { app ->
+                ChosenAppRow(
+                    app = app,
+                    inLibrary = app.packageName in inLibrary,
+                    onRemove = { onRemove(app.packageName) },
+                )
+            }
+            if (chosen.size > 5) {
+                Text(
+                    text = "另有 ${chosen.size - 5} 个",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+
+            Row(
+                modifier = Modifier.padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CatPrimaryButton(
+                    text = if (chosen.isEmpty()) "选择应用" else "重新选择",
+                    onClick = onPick,
+                    icon = Icons.Rounded.Add,
+                    loading = importState.installedLoading,
+                )
+                if (chosen.isNotEmpty()) {
+                    CatSecondaryButton(text = "重新匹配", onClick = onRematch)
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = "匹配后直接入库",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "关掉后先看匹配结果，再决定导入哪些",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = importState.autoImport, onCheckedChange = onToggleAuto)
+            }
+        }
+    }
+}
+
+/** 进行中的唯一一张卡：标题说在做什么，数字说做到哪了。 */
+@Composable
+private fun ImportProgressCard(importState: ImportUiState, viewModel: StoreViewModel) {
+    val matching = importState.matching
+    val fraction = progressFraction(if (matching) importState.matchProgress else importState.importProgress)
+    CatCard {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (matching) "正在匹配 GitHub 仓库" else "正在入库",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = if (matching) {
+                            "按应用名检索，逐个确认可用的安装包"
+                        } else {
+                            "写入应用库，已入库的条目会自动跳过"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                Text(
+                    text = if (matching) importState.matchProgress else importState.importProgress,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            if (fraction != null) {
+                LinearProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                )
+            } else {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+            }
+            Text(
+                text = "这期间不用操作，做完会自动停在这里",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+            if (matching) {
+                CatTextButton(
+                    text = "停止",
+                    onClick = viewModel::cancelAutoMatch,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImportReportCard(report: ImportReport, onDone: () -> Unit, onContinue: () -> Unit) {
+    CatCard {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = "导入完成",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = "已入库 ${report.imported} 个 · 跳过 ${report.skipped} · 失败 ${report.failed}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            if (report.details.isNotEmpty()) {
+                Text(
+                    text = "这些需要留意：",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                report.details.take(6).forEach { line ->
+                    Text(
+                        text = "· $line",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (report.details.size > 6) {
+                    Text(
+                        text = "另有 ${report.details.size - 6} 条，可在故障日志里查看",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CatPrimaryButton(text = "完成", onClick = onDone)
+                CatTextButton(text = "继续导入", onClick = onContinue)
+            }
+        }
+    }
+}
+
+/** "3/8" → 0.375；解析不出来返回 null，让调用方退化成不确定进度条。 */
+private fun progressFraction(text: String): Float? {
+    val parts = text.split('/')
+    if (parts.size != 2) return null
+    val done = parts[0].trim().toFloatOrNull() ?: return null
+    val total = parts[1].trim().toFloatOrNull() ?: return null
+    if (total <= 0f) return null
+    return (done / total).coerceIn(0f, 1f)
 }
 
 @Composable

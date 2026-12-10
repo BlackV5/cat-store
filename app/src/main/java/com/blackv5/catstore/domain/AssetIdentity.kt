@@ -1,5 +1,7 @@
 package com.blackv5.catstore.domain
 
+import com.blackv5.catstore.diagnostics.Diagnostics
+
 /**
  * Asset identity that survives version bumps in the file name.
  *
@@ -141,6 +143,57 @@ object UpdateResolver {
     }
 
     fun resolve(
+        app: TrackedApp,
+        releases: List<ReleaseInfo>,
+        deviceAbis: List<String>,
+        includePrerelease: Boolean,
+    ): UpdateResolution {
+        // 只在出口记一次：解析链有六种结局，逐处埋点容易漏，也可能为同一次解析写下
+        // 互相矛盾的记录。日志里这条是排查「为什么提示更新 / 为什么说变体下线」的入口。
+        val outcome = resolveOnce(app, releases, deviceAbis, includePrerelease)
+        logResolution(app, outcome)
+        return outcome
+    }
+
+    private fun logResolution(app: TrackedApp, resolution: UpdateResolution) {
+        val who = "${app.displayName}(${app.packageName})"
+        when (resolution) {
+            is UpdateResolution.Target -> Diagnostics.info(
+                "RESOLVE",
+                "$who → ${resolution.tag} · ${resolution.asset.name} · " +
+                    "${resolution.pinState} · ${if (resolution.isUpdate) "判定有更新" else "判定无需更新"}",
+                buildString {
+                    append("已装 ${app.installedVersionName ?: "—"} (versionCode ${app.installedVersionCode})")
+                    append("\n候选版本 ${VersionMath.pickVersion(resolution.tag, resolution.asset.name) ?: "—"}")
+                    append("\n兼容文件 ${resolution.siblingCount} 个，选中 #${resolution.pickedIndex}")
+                    val pin = app.pin
+                    if (pin != null) {
+                        append("\n锁定 ${pin.assetName}")
+                        append("\n  指纹 tokens=${pin.tokens} abi=${pin.abi ?: "—"} variant=${pin.variant ?: "—"}")
+                    } else {
+                        append("\n未锁定，按架构自动选择")
+                    }
+                },
+            )
+
+            is UpdateResolution.PinMissing -> Diagnostics.warn(
+                "RESOLVE",
+                "$who → 锁定文件在整个候选窗口里都找不到",
+                "锁定 ${resolution.expectedName}\n已装 ${app.installedVersionName ?: "—"}\n" +
+                    "回退旧版本 ${if (app.fallbackToOlderReleases) "开启" else "关闭"}",
+            )
+
+            UpdateResolution.NoRelease -> Diagnostics.warn("RESOLVE", "$who → 仓库没有可用 Release")
+
+            UpdateResolution.NoCompatibleAsset -> Diagnostics.warn(
+                "RESOLVE",
+                "$who → 最新版本里没有与本机架构兼容的 APK",
+                "设备 ABI 之外的候选都被架构过滤掉了；若锁定的是别的架构，这属于正常结果",
+            )
+        }
+    }
+
+    private fun resolveOnce(
         app: TrackedApp,
         releases: List<ReleaseInfo>,
         deviceAbis: List<String>,

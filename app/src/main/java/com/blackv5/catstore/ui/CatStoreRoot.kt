@@ -39,6 +39,7 @@ import com.blackv5.catstore.ui.components.catQuietGlass
 import com.blackv5.catstore.ui.components.rememberCatHazeState
 import com.blackv5.catstore.ui.screens.AboutScreen
 import com.blackv5.catstore.ui.screens.DetailScreen
+import com.blackv5.catstore.ui.screens.DiagnosticsScreen
 import com.blackv5.catstore.ui.screens.DiscoverScreen
 import com.blackv5.catstore.ui.screens.ImportScreen
 import com.blackv5.catstore.ui.screens.LibraryScreen
@@ -107,6 +108,8 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
                             Overlay.Import -> ImportScreen(state = state, viewModel = viewModel)
 
                             Overlay.About -> AboutScreen(state = state, viewModel = viewModel)
+
+                            Overlay.Diagnostics -> DiagnosticsScreen(viewModel = viewModel)
                         }
                     }
                 }

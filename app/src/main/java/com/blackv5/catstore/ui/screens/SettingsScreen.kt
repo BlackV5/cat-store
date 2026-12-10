@@ -246,6 +246,25 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
             }
         }
 
+        item { SettingsSectionTitle("故障诊断") }
+        item {
+            SettingsCard {
+                BasicComponent(
+                    title = "故障日志",
+                    summary = "记录更新判定、下载与安装的过程；出问题时导出这一段即可定位",
+                    onClick = viewModel::openDiagnostics,
+                    endActions = {
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                )
+            }
+        }
+
         item { SettingsSectionTitle("关于") }
         item {
             SettingsCard {

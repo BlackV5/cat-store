@@ -3,6 +3,7 @@ package com.blackv5.catstore.data
 import android.content.Context
 import android.net.Uri
 import com.blackv5.catstore.CatStoreInfo
+import com.blackv5.catstore.diagnostics.Diagnostics
 import com.blackv5.catstore.domain.ApkInfo
 import com.blackv5.catstore.domain.AssetIdentity
 import com.blackv5.catstore.domain.PinState
@@ -188,20 +189,30 @@ class ImportService(
         owner: String,
         repo: String,
         deviceAbis: List<String>,
+        known: RepoSummary? = null,
     ): ImportCandidate = withContext(Dispatchers.IO) {
-        val summary = try {
+        // 自动匹配时候选本来就来自搜索接口，summary 已经在手里；省掉一次 repo 请求，
+        // 批量导入少掉的正是匿名限流最吃紧的那部分配额。
+        val summary = known ?: try {
             api.repository(owner, repo)
         } catch (e: ApiException) {
+            Diagnostics.error("IMPORT", "读取仓库失败 · $owner/$repo", e)
             throw ImportException(e.message ?: "仓库不可用")
         }
         val releases = try {
             api.releases(owner, repo)
         } catch (e: ApiException) {
+            Diagnostics.error("IMPORT", "读取版本失败 · $owner/$repo", e)
             throw ImportException(e.message ?: "无法读取版本")
         }.filter { !it.draft }
 
         for (release in releases.sortedByDescending { it.publishedAt ?: 0L }) {
             val asset = AssetPicker.pick(release.assets, deviceAbis) ?: continue
+            Diagnostics.info(
+                "IMPORT",
+                "关联 $owner/$repo → ${release.tag} · ${asset.name}",
+                "设备 ABI ${deviceAbis.joinToString("/")}\n该版本 APK ${release.assets.count { it.name.endsWith(".apk", true) }} 个",
+            )
             return@withContext ImportCandidate(
                 summary = summary,
                 tag = release.tag,
@@ -210,6 +221,11 @@ class ImportService(
                 pin = AssetIdentity.makePin(asset, release.tag),
             )
         }
+        Diagnostics.warn(
+            "IMPORT",
+            "$owner/$repo 没有可用的 APK",
+            "Release 数 ${releases.size}，其中含 APK 的 ${releases.count { r -> r.assets.any { it.name.endsWith(".apk", true) } }} 个",
+        )
         throw ImportException("该仓库的 Release 中没有可用的 APK")
     }
 
@@ -225,17 +241,24 @@ class ImportService(
             val found = try {
                 rank(api.searchRepositories(keyword), label)
             } catch (e: ApiException) {
+                Diagnostics.error("IMPORT", "检索仓库失败 · $label", e)
                 throw ImportException(e.message ?: "检索失败")
             }
             // Own repository first: searching by name rarely surfaces it, and using the app to
             // track its own releases is a supported case.
-            if (packageName != context.packageName) {
+            val result = if (packageName != context.packageName) {
                 found
             } else {
                 val self = selfSummary()
                 (listOf(self) + found.filterNot { it.fullName.equals(self.fullName, true) })
                     .take(MAX_CANDIDATES)
             }
+            Diagnostics.info(
+                "IMPORT",
+                "匹配「$label」→ ${result.size} 个候选 · ${result.firstOrNull()?.fullName ?: "无"}",
+                "关键词 $keyword\n候选 ${result.joinToString(" / ") { it.fullName }}",
+            )
+            result
         }
 
     private fun selfSummary(): RepoSummary = RepoSummary(

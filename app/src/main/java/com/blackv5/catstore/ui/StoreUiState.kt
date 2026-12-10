@@ -20,6 +20,7 @@ sealed interface Overlay {
     data class Repo(val owner: String, val repo: String) : Overlay
     data object Import : Overlay
     data object About : Overlay
+    data object Diagnostics : Overlay
 }
 
 sealed interface DownloadView {
@@ -46,6 +47,9 @@ data class RepoDetailState(
 /**
  * Import always goes through the same path: pick installed apps in a dialog, then match them on
  * GitHub by name. [pickerDraft] holds the dialog's working selection until it is confirmed.
+ *
+ * 默认 [autoImport] 打开：匹配完成后直接入库。整条链路因此只有一次真实点击（选应用），
+ * 中间不再有「确认匹配结果」这一步。
  */
 data class ImportUiState(
     val installedApps: List<InstalledAppInfo> = emptyList(),
@@ -58,6 +62,7 @@ data class ImportUiState(
     val matchProgress: String = "",
     val selectedMatches: Set<String> = emptySet(),
     val matches: List<AutoMatchItem> = emptyList(),
+    val autoImport: Boolean = true,
     val importing: Boolean = false,
     val importProgress: String = "",
     val error: String? = null,
@@ -71,6 +76,9 @@ data class ImportUiState(
     val linkError: String? = null,
 ) {
     val chosenApps: List<InstalledAppInfo> get() = installedApps.filter { it.packageName in selected }
+
+    /** 自动流程正在跑（匹配或入库），此时界面只展示进度，不展示可编辑的列表。 */
+    val running: Boolean get() = matching || importing
 
     fun visibleInstalled(keyword: String = pickerFilter): List<InstalledAppInfo> {
         val trimmed = keyword.trim().lowercase()

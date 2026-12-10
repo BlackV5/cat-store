@@ -1,6 +1,7 @@
 package com.blackv5.catstore.data
 
 import android.content.Context
+import com.blackv5.catstore.diagnostics.Diagnostics
 import com.blackv5.catstore.domain.DownloadProgress
 import com.blackv5.catstore.domain.DownloadedPayload
 import com.blackv5.catstore.domain.MirrorSetting
@@ -63,6 +64,11 @@ class PayloadDownloader(private val context: Context) {
         if (cachedFile != null) {
             val total = asset.size.takeIf { it > 0L }
             onProgress(DownloadProgress(total ?: cachedFile.length(), total, "本地已有安装包"))
+            Diagnostics.info(
+                "DL",
+                "复用本地缓存 · ${asset.name} · ${formatSize(cachedFile.length())}",
+                "路径 ${cachedFile.name}",
+            )
             return@withContext DownloadedPayload(cachedFile, digestHex(asset), "本地缓存")
         }
 
@@ -76,6 +82,7 @@ class PayloadDownloader(private val context: Context) {
         )
         if (candidates.isEmpty()) throw DownloadException("没有可用的下载地址")
 
+        val startedAt = System.currentTimeMillis()
         val errors = mutableListOf<String>()
         for (candidate in candidates) {
             try {
@@ -94,17 +101,40 @@ class PayloadDownloader(private val context: Context) {
                     file.delete()
                 }
                 pruneCache(keep = finalFile)
+                Diagnostics.info(
+                    "DL",
+                    "下载完成 · ${asset.name} · ${formatSize(finalFile.length())} · " +
+                        "耗时 ${System.currentTimeMillis() - startedAt} ms · 来源 ${candidate.label}",
+                    "SHA-256 ${hash.take(16)}…\n期望 ${expected?.take(16) ?: "（GitHub 未提供 digest，跳过校验）"}",
+                )
                 return@withContext DownloadedPayload(finalFile, hash, candidate.label)
             } catch (e: CancellationException) {
+                Diagnostics.warn("DL", "下载被取消 · ${asset.name}")
                 throw e
             } catch (t: Throwable) {
                 errors += "${candidate.label}：${t.message ?: t.javaClass.simpleName}"
+                Diagnostics.warn(
+                    "DL",
+                    "${candidate.label} 下载失败 · ${asset.name}",
+                    "${t.message ?: t.javaClass.simpleName}\n地址 ${candidate.url}",
+                )
             }
         }
 
+        Diagnostics.errorDetail(
+            "DL",
+            "所有来源都下载失败 · ${asset.name}",
+            errors.joinToString("\n"),
+        )
         throw DownloadException(
             "下载失败，所有来源均不可用。\n" + errors.joinToString("\n"),
         )
+    }
+
+    private fun formatSize(bytes: Long): String = when {
+        bytes >= 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f MB", bytes / 1024.0 / 1024.0)
+        bytes >= 1024L -> "${bytes / 1024} KB"
+        else -> "$bytes B"
     }
 
     fun cleanupStaging(maxAgeMs: Long = 24L * 60 * 60 * 1000) {

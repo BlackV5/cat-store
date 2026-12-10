@@ -1,5 +1,6 @@
 package com.blackv5.catstore.data
 
+import com.blackv5.catstore.diagnostics.Diagnostics
 import com.blackv5.catstore.domain.MirrorSetting
 import com.blackv5.catstore.domain.ReleaseAsset
 import com.blackv5.catstore.domain.ReleaseInfo
@@ -55,15 +56,32 @@ class GithubApi(
         var lastError: ApiException? = null
         // Mirrors marked for API use are tried first; a plain direct request is always the last
         // candidate, so a mirror that mangles the response can never become the final answer.
-        for (candidate in MirrorResolver.apiCandidates(url.toString(), mirrors())) {
+        // 每一次候选尝试都留痕：镜像问题的表现通常是「直连超时」，只记最终异常看不出是哪个环节。
+        val candidates = MirrorResolver.apiCandidates(url.toString(), mirrors())
+        for ((index, candidate) in candidates.withIndex()) {
             try {
-                return@withContext fetch<T>(candidate.url)
+                val value = fetch<T>(candidate.url)
+                if (index > 0) Diagnostics.info("API", "改用 ${candidate.label} 成功 · ${apiPath(url)}")
+                return@withContext value
             } catch (e: ApiException) {
                 lastError = e
+                Diagnostics.warn(
+                    "API",
+                    "${candidate.label} 失败：${e.message}",
+                    "请求 ${apiPath(url)}\n地址 ${candidate.url}",
+                )
             }
         }
+        Diagnostics.errorDetail(
+            "API",
+            "所有候选地址都失败 · ${apiPath(url)}",
+            "尝试 ${candidates.size} 个地址：${candidates.joinToString(" / ") { it.label }}",
+        )
         throw lastError ?: ApiException("GitHub 请求失败")
     }
+
+    /** 日志里只留路径，避免把完整 URL（含镜像域名）铺满每一行。 */
+    private fun apiPath(url: HttpUrl): String = url.encodedPath + (url.query?.let { "?$it" } ?: "")
 
     private inline fun <reified T> fetch(url: String): T {
         val request = Request.Builder()
@@ -81,6 +99,11 @@ class GithubApi(
             return try {
                 json.decodeFromString<T>(text)
             } catch (e: Exception) {
+                Diagnostics.errorDetail(
+                    "API",
+                    "响应无法解析为预期结构",
+                    "地址 $url\n长度 ${text.length}\n开头 ${text.take(180)}",
+                )
                 throw ApiException("GitHub 返回了无法解析的数据")
             }
         }
