@@ -179,6 +179,28 @@ object VersionMath {
         token.length >= 6 && token.any { it.isDigit() } && token.any { it.isLetter() }
 
     /**
+     * 纯十六进制的短 hash：`217fb54f5`、`d9e9626f1`。
+     *
+     * 用来把「版本号后面紧跟的 commit」和真正的预发布标记区分开。必须是纯 hex 才算，
+     * 否则 `beta.1`（长度 6、含字母含数字）会被误认成 commit。
+     */
+    private val COMMIT_SUFFIX = Regex("""^[0-9a-f]{6,40}$""", RegexOption.IGNORE_CASE)
+
+    /**
+     * 版本号后面是否挂着 commit 短 hash（PiliPlus 的 `2.2.1-217fb54f5`）。
+     *
+     * 这类 versionName 的 `-<hash>` 是 CI 用 `git rev-parse` 拼进去的构建标识，语义上等同于
+     * 「同一个 2.2.1 的另一个构建」，绝不是 semver 的预发布标记。
+     */
+    fun hasCommitSuffix(raw: String?): Boolean {
+        if (raw.isNullOrBlank()) return false
+        val value = normalize(raw).lowercase()
+        val hyphen = value.indexOf('-')
+        if (hyphen < 0 || hyphen >= value.length - 1) return false
+        return COMMIT_SUFFIX.matches(value.substring(hyphen + 1))
+    }
+
+    /**
      * 文件名里紧跟版本号的 commit 短 hash。
      *
      * PiliPlus 的文件名是 `2.2.1-217fb54f5+5655`：`-217fb54f5` 是构建时插入的 commit，
@@ -276,7 +298,12 @@ object VersionMath {
         if (value.isEmpty()) return null
         val hyphen = value.indexOf('-')
         val core = if (hyphen >= 0) value.substring(0, hyphen) else value
-        val pre = if (hyphen >= 0 && hyphen < value.length - 1) value.substring(hyphen + 1) else null
+        val rawPre = if (hyphen >= 0 && hyphen < value.length - 1) value.substring(hyphen + 1) else null
+        // `2.2.1-217fb54f5` 的 `-217fb54f5` 是构建时拼上的 commit，不是预发布标记。
+        // 按 semver 处理会得出「2.2.1 比 2.2.1-217fb54f5 新」——已装的就是后者，
+        // 于是每次检查都判成有新版，装完仍然提示更新，PiliPlus 就是被这条坑住的。
+        // 去掉之后同版本号的两种写法相等，是否更新交给 +build / versionCode 决定。
+        val pre = rawPre?.takeUnless { COMMIT_SUFFIX.matches(it) }
         val parts = core.split('.', '_')
         if (parts.isEmpty()) return null
         val numbers = parts.map { it.toLongOrNull() ?: return null }

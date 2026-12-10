@@ -304,9 +304,15 @@ object UpdateResolver {
         if (candidate != null && current != null) {
             val delta = VersionMath.compare(candidate, current)
             if (delta != 0) return delta > 0
-            // 数字相同：先用 +build（Flutter 的 `2.2.0+5598`）区分同版本的不同构建。
+            // 数字相同：先用构建号（Flutter 的 `2.2.0+5598`）区分同版本的不同构建。
+            // 已装 versionName 形如 `2.2.1-217fb54f5` 时，build 号没写进 versionName，而是在
+            // versionCode 里（PiliPlus 的 +5655 就是 git rev-list 计数）。此时用系统报告的值补齐，
+            // 否则「同版本重建」只能靠 digest 猜，digest 缺失时就永远判不出新构建。
             val candidateBuild = VersionMath.buildFromName(asset.name)
             val installedBuild = VersionMath.buildOf(app.installedVersionName)
+                ?: app.installedVersionCode.takeIf {
+                    it > 0L && VersionMath.hasCommitSuffix(app.installedVersionName)
+                }
             if (candidateBuild != null && installedBuild != null) {
                 return candidateBuild > installedBuild
             }
