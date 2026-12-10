@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 /**
  * 用户锁定的那个文件。
  *
- * 匹配靠 [VariantIdentity] 的三层指纹（词元集 / glob / 变体串），[stableKey] 只作为
+ * 匹配靠 [VariantIdentity] 的四层指纹（词元集 / glob / 变体串 / stableKey），[stableKey] 只作为
  * 旧版本数据的兜底：早期版本只存了「数字抹成 #」的 key，读回来后仍能参与比对。
  * [pickedIndex] + [siblingCount] 是第三层兜底，同批文件数量没变时按下标取同一位置。
  */
@@ -84,6 +84,22 @@ data class TrackedApp(
     val hasRepo: Boolean get() = owner.isNotBlank() && repo.isNotBlank()
     val isInstalled: Boolean get() = installedVersionCode > 0L
 
+    /**
+     * 锁定行要显示的文件名。
+     *
+     * 锁定的文件名里带着版本号，直接展示 `pin.assetName` 会让这一行永远停在「装上去的那个版本」，
+     * 看起来像库里不更新。匹配成功时用这次解析出来的文件（也就是点「更新」真正会装的包），
+     * 只有变体丢失时才回退显示当初锁的文件名。
+     */
+    val pinLabel: String?
+        get() = pin?.let { pinned ->
+            if (pinState == PinState.MATCHED) {
+                latestAssetName?.takeIf { it.isNotBlank() } ?: pinned.assetName
+            } else {
+                pinned.assetName
+            }
+        }
+
     /** Best known version of the installed build, for display and comparison. */
     val currentVersion: String?
         get() = installedVersionName?.takeIf { it.isNotBlank() } ?: installedTag
@@ -91,7 +107,7 @@ data class TrackedApp(
     /** Best known version of the newest release: real APK version first, inferred value second. */
     val latestVersion: String?
         get() = latestVersionName?.takeIf { it.isNotBlank() }
-            ?: VersionMath.pickVersion(latestTag, latestAssetName)
+            ?: VersionMath.versionLabel(latestTag, latestAssetName)
 
     /**
      * Adopts what the package manager reports. The library stores the tag we installed from, which
@@ -267,6 +283,13 @@ sealed interface UpdateResolution {
         val prerelease: Boolean = false,
         /** 本次解析出的锁定状态，直接回填到 [TrackedApp.pinState]。 */
         val pinState: PinState = PinState.NONE,
+        /**
+         * 同一 Release 里与设备兼容的文件数 / 选中文件的下标。
+         * 锁定指纹需要这两个值做「位置回退」，以前调用方写死 1，
+         * 结果锁出来的 pin 没有指纹，后续只能靠 stableKey 猜。
+         */
+        val siblingCount: Int = 1,
+        val pickedIndex: Int = 0,
     ) : UpdateResolution
 
     data class PinMissing(val expectedName: String) : UpdateResolution

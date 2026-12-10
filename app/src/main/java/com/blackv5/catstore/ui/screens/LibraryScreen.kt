@@ -566,7 +566,7 @@ private fun VersionLine(app: TrackedApp, modifier: Modifier = Modifier) {
         // 变体下线时自动兜底选的文件已经不是用户锁的那个，必须说出来，
         // 否则「已是最新」会把「被停在旧版本上」伪装成正常状态。
         app.pinState == PinState.STALE -> {
-            text = if (target != null) "锁定变体已下线 · 最新 $target" else "锁定变体已下线"
+            text = if (target != null) "锁定的变体已不提供 · 改用 $target" else "锁定的变体已不提供"
             color = MaterialTheme.colorScheme.error
         }
 
@@ -613,6 +613,7 @@ private fun LockRow(
     modifier: Modifier = Modifier,
 ) {
     val pin = app.pin
+    val pinnedLabel = app.pinLabel ?: "跟随最新 Release"
     Surface(
         modifier = modifier.fillMaxWidth().clickable(onClick = onPickAsset),
         shape = MaterialTheme.shapes.small,
@@ -633,7 +634,7 @@ private fun LockRow(
                 modifier = Modifier.size(14.dp),
             )
             Text(
-                text = pin?.assetName ?: "跟随最新 Release",
+                text = pinnedLabel,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

@@ -89,7 +89,7 @@ object VariantIdentity {
     private fun tokenize(assetName: String): List<String> =
         assetName.substringBeforeLast('.')
             .lowercase()
-            .split('-', '_', ' ', '.')
+            .split('-', '_', ' ', '.', '+')
             .filter { it.isNotEmpty() }
 
     /** 文件名里出现的架构 / 渠道词，按最长匹配优先（`arm64-v8a` 不会被拆成 `arm64` + `v8a`）。 */
@@ -161,10 +161,16 @@ object VariantIdentity {
             if (consumed[index]) return@forEachIndexed
             if (token in VOCABULARY) return@forEachIndexed
             if (isVersionLikeToken(token)) return@forEachIndexed
+            // commit hash（`217fb54f5`）和构建号每版都变，不能进词干，否则词干永远对不上。
+            if (isBuildIdLikeToken(token)) return@forEachIndexed
             out.append(token)
         }
         return out.toString()
     }
+
+    /** 6 位以上、同时含字母和数字的短 hash / 构建串，例如 `217fb54f5`。 */
+    private fun isBuildIdLikeToken(token: String): Boolean =
+        token.length >= 6 && token.any { it.isDigit() } && token.any { it.isLetter() }
 
     private fun isVersionLikeToken(token: String): Boolean {
         if (token.isEmpty()) return false
@@ -256,11 +262,34 @@ object VariantIdentity {
 
         // 旧版本只存了 stableKey（数字抹成 # 的整个文件名），没有指纹字段。
         // 这类记录按原逻辑兜底，否则升级后所有历史锁定都会被判成「变体丢失」。
-        if (!pin.hasFingerprint) {
-            val key = pin.effectiveKey()
-            return assets.firstOrNull { AssetIdentity.stableKey(it.name) == key }
-        }
-        return null
+        // 新版指纹对不上时也再走一遍：stableKey 本身就是「版本无关」的形状，
+        // 比直接报「变体已下线」更接近事实（发布者改了分隔符、加了 hash 都会走到这里）。
+        val key = pin.effectiveKey()
+        return assets.firstOrNull { AssetIdentity.stableKey(it.name) == key }
+    }
+
+    /**
+     * 应用名（词干）层的唯一匹配：候选里只有一个文件与锁定文件的词干一致时认作同一个变体。
+     *
+     * 这一层专治「文件名里带每次构建都变的 commit hash」的仓库：hash 的字母部分各不相同，
+     * stableKey 和 glob 都会失配，但 `piliplusandroid` 这样的词干是稳定的。
+     * 只在唯一命中时生效 —— 多个同词干文件（不同 ABI / 渠道）说明确实有歧义，继续报 STALE。
+     */
+    fun resolveByStem(assets: List<ReleaseAsset>, pinnedAssetName: String): ReleaseAsset? {
+        val stem = extractBaseStem(pinnedAssetName)
+        if (stem.isBlank()) return null
+        return assets.filter { extractBaseStem(it.name) == stem }.singleOrNull()
+    }
+
+    /**
+     * 架构层的唯一匹配：`pin.abi` 与候选的 ABI 完全一致且只有一个候选。
+     * 用来兜住「词元集 / glob / 变体串都没对上，但其实只有一个 arm64 文件」的情况，
+     * 这类情况本来就不存在歧义，报「变体已下线」反而误导。
+     */
+    fun resolveByAbi(assets: List<ReleaseAsset>, abi: String?): ReleaseAsset? {
+        if (abi.isNullOrBlank()) return null
+        val same = assets.filter { AssetIdentity.abiOf(it.name) == abi }
+        return same.singleOrNull()
     }
 
     /**

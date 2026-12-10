@@ -143,6 +143,53 @@ object VersionMath {
         versionFromName(assetName) ?: tagVersion(tag)
 
     /**
+     * 文件名里的构建号，兼容两种写法：
+     * - Flutter 的 `2.2.1+5655`；
+     * - 紧跟版本号的 `2.2.1-5655` / `2.2.1_5655`（同时存在的 `-217fb54f5` 这类 commit hash 不会被当成构建号：
+     *   hash 里带字母，纯数字段才算）。
+     *
+     * 只在「候选带构建号、已装不带」时用于显示与提示，绝不单独拿它判定更新
+     * （PiliPlus 的 APK versionName 是 `2.2.1`，文件名却是 `2.2.1-217fb54f5+5655`，
+     * 单边有构建号就判更新会让它永远提示有新版本）。
+     */
+    fun buildFromName(name: String?): Long? {
+        if (name.isNullOrBlank()) return null
+        val base = name.substringBeforeLast('.', name)
+        val plus = base.lastIndexOf('+')
+        if (plus >= 0) {
+            base.substring(plus + 1).takeWhile { it.isDigit() }.toLongOrNull()?.let { return it }
+        }
+        val version = versionFromName(name) ?: return null
+        val core = version.substringBefore('+')
+        val at = base.indexOf(core)
+        if (at < 0) return null
+        val tail = base.substring(at + core.length)
+        tail.split('-', '_', '+', '.').filter { it.isNotBlank() }.forEach { token ->
+            if (token.all { it.isDigit() }) {
+                return token.takeIf { it.length >= 2 }?.toLongOrNull() ?: return null
+            }
+            // `217fb54f5` 这类 commit hash 继续往后找，其余词（abi / 渠道）说明没有构建号。
+            if (!isCommitHash(token)) return null
+        }
+        return null
+    }
+
+    /** 6 位以上、同时含字母和数字的短 hash。 */
+    private fun isCommitHash(token: String): Boolean =
+        token.length >= 6 && token.any { it.isDigit() } && token.any { it.isLetter() }
+
+    /**
+     * 界面上展示的版本：版本号后面补上构建号（`2.2.1+5655`）。
+     * 纯版本号无法区分同 versionName 的不同构建，PiliPlus 这类仓库的锁定识别全靠它。
+     */
+    fun versionLabel(tag: String?, assetName: String?): String? {
+        val version = pickVersion(tag, assetName) ?: return null
+        if ('+' in version) return version
+        val build = buildFromName(assetName) ?: return version
+        return "$version+$build"
+    }
+
+    /**
      * Whether the given file name carries a version of its own. When it does, callers can treat
      * [pickVersion] as trustworthy; when it does not, the tag is the only signal and comparisons
      * should stay conservative.

@@ -12,6 +12,7 @@ import com.blackv5.catstore.data.DownloadException
 import com.blackv5.catstore.data.ImportException
 import com.blackv5.catstore.data.RepoRef
 import com.blackv5.catstore.domain.AssetIdentity
+import com.blackv5.catstore.domain.AssetPicker
 import com.blackv5.catstore.domain.AutoMatchItem
 import com.blackv5.catstore.domain.DownloadProgress
 import com.blackv5.catstore.domain.ImportCandidate
@@ -247,7 +248,8 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                                     latestTag = resolution.tag,
                                     latestAssetName = resolution.asset.name,
                                     latestPublishedAt = resolution.publishedAt,
-                                    latestVersionName = archive?.versionName,
+                                    latestVersionName = archive?.versionName
+                                        ?: VersionMath.versionLabel(resolution.tag, resolution.asset.name),
                                     updateAvailable = false,
                                     pinState = resolution.pinState,
                                     skippedReleaseTag = it.skippedReleaseTag.takeIf { skip ->
@@ -276,7 +278,8 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                                 publishedAt = resolution.publishedAt,
                                 asset = resolution.asset,
                                 lock = base.pin != null,
-                                siblingCount = 1,
+                                siblingCount = resolution.siblingCount,
+                                pickedIndex = resolution.pickedIndex,
                                 existing = base,
                                 iconUrl = base.iconUrl,
                                 payload = payload,
@@ -427,7 +430,8 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         viewModelScope.launch {
             val installed = graph.inspector.installed(picker.packageName)
             // 同批候选文件数与下标一起存下来，作为指纹之外的最后一层回退。
-            val siblings = release.assets.filter { it.name.endsWith(".apk", true) }
+            // 必须和解析时用的列表一致（只算与本机兼容的文件），否则位置回退会错位。
+            val siblings = release.assets.filter { AssetPicker.isCompatible(it.name, graph.deviceAbis) }
             val pin = VariantIdentity.fingerprint(
                 asset = asset,
                 siblingAssetCount = siblings.size,
@@ -511,6 +515,8 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             it.owner.equals(detail.summary.owner, true) && it.repo.equals(detail.summary.name, true)
         }
         val key = existing?.packageName ?: "repo:${detail.summary.owner}/${detail.summary.name}"
+        // 指纹里的位置回退要和解析时用的列表一致：都是「与本机兼容」的文件，而不是全部 apk。
+        val compatible = release.assets.filter { AssetPicker.isCompatible(it.name, graph.deviceAbis) }
         launchInstall(
             InstallPlan(
                 key = key,
@@ -520,7 +526,8 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                 publishedAt = release.publishedAt,
                 asset = asset,
                 lock = lock,
-                siblingCount = release.assets.count { it.name.endsWith(".apk", true) },
+                siblingCount = compatible.size,
+                pickedIndex = compatible.indexOfFirst { it.id == asset.id }.coerceAtLeast(0),
                 existing = existing,
                 iconUrl = detail.summary.avatarUrl,
                 // 之前下过的同一个文件直接复用，避免在详情页重复下载。
@@ -1129,7 +1136,10 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                             latestTag = resolution.tag,
                             latestAssetName = resolution.asset.name,
                             latestPublishedAt = resolution.publishedAt,
-                            latestVersionName = cachedInfo?.versionName,
+                            // 缓存里没有包时不要留空：留空会让列表退回只有数字的版本号，
+                            // 看起来像「最新版本没变」（Flutter 系应用还会丢掉 +build）。
+                            latestVersionName = cachedInfo?.versionName
+                                ?: VersionMath.versionLabel(resolution.tag, resolution.asset.name),
                             updateAvailable = installed && resolution.isUpdate && !alreadyHaveFile &&
                                 !isSkipped(current, resolution.tag),
                             pinState = resolution.pinState,
@@ -1260,8 +1270,12 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                 // 只有系统真的报出目标 versionCode 才算装上；否则保留旧记录，别把「已是最新」写死。
                 val confirmed = after != null && after.versionCode >= archive.versionCode
                 val pin = if (plan.lock) {
-                    VariantIdentity.fingerprint(plan.asset, plan.siblingCount, plan.tag)
-                        ?: AssetIdentity.makePin(plan.asset, plan.tag)
+                    VariantIdentity.fingerprint(
+                        asset = plan.asset,
+                        siblingAssetCount = plan.siblingCount,
+                        releaseTag = plan.tag,
+                        pickedIndex = plan.pickedIndex,
+                    ) ?: AssetIdentity.makePin(plan.asset, plan.tag)
                 } else {
                     // 没要求锁定时沿用已有的 pin，但只在「新文件仍属于同一变体」时保留，
                     // 否则留着指向别的文件的指纹会让后续更新一直是 STALE。
@@ -1453,8 +1467,12 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         val publishedAt: Long?,
         val asset: ReleaseAsset,
         val lock: Boolean,
-        /** 同一 Release 里的 APK 个数，用作锁定指纹的位置回退信息。 */
+        /**
+         * 同一 Release 里「与设备兼容」的 APK 个数，以及选中文件在其中的下标。
+         * 必须和 [UpdateResolver.resolve] 里的 compatible 列表一致，位置回退才对得上。
+         */
         val siblingCount: Int = 1,
+        val pickedIndex: Int = 0,
         val existing: TrackedApp?,
         val iconUrl: String?,
         val payload: File?,

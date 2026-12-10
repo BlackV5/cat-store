@@ -36,6 +36,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -139,48 +140,53 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                     val rowHeights = remember { mutableStateMapOf<String, Int>() }
 
                     mirrors.forEach { mirror ->
-                        SettingsDivider()
-                        MirrorRow(
-                            mirror = mirror,
-                            test = state.mirrorTests[mirror.id],
-                            dragging = draggingId == mirror.id,
-                            dragOffset = if (draggingId == mirror.id) dragOffset else 0f,
-                            onMeasured = { rowHeights[mirror.id] = it },
-                            onDragStart = {
-                                draggingId = mirror.id
-                                dragOffset = 0f
-                            },
-                            onDrag = { delta ->
-                                if (draggingId == mirror.id) {
-                                    dragOffset += delta
-                                    val index = mirrors.indexOfFirst { it.id == mirror.id }
-                                    val neighbourDelta = if (dragOffset > 0f) 1 else if (dragOffset < 0f) -1 else 0
-                                    val neighbour = mirrors.getOrNull(index + neighbourDelta)
-                                    val height = neighbour?.let { rowHeights[it.id] } ?: 0
-                                    if (index < 0 || neighbour == null || height <= 0) {
-                                        // 已经顶到列表两端（或还没量到高度），不再积累位移，
-                                        // 否则整行会滑出卡片。
-                                        dragOffset = 0f
-                                    } else if (abs(dragOffset) > height) {
-                                        // 越过相邻行的高度才换位，换位后扣掉这一行的高度，
-                                        // 视觉上正好衔接，不会跳。
-                                        viewModel.moveMirror(mirror.id, neighbourDelta)
-                                        dragOffset -= height * neighbourDelta
+                        // key 必须挂在行上：没有 key 时换位等于「在这个槽位换内容」，
+                        // Compose 会把正在拖动的那一行当成新节点重建，手势随之中断，
+                        // 结果只能挪一格。有了 key 才能一路拖到任意位置。
+                        key(mirror.id) {
+                            SettingsDivider()
+                            MirrorRow(
+                                mirror = mirror,
+                                test = state.mirrorTests[mirror.id],
+                                dragging = draggingId == mirror.id,
+                                dragOffset = if (draggingId == mirror.id) dragOffset else 0f,
+                                onMeasured = { rowHeights[mirror.id] = it },
+                                onDragStart = {
+                                    draggingId = mirror.id
+                                    dragOffset = 0f
+                                },
+                                onDrag = { delta ->
+                                    if (draggingId == mirror.id) {
+                                        dragOffset += delta
+                                        val index = mirrors.indexOfFirst { it.id == mirror.id }
+                                        val neighbourDelta = if (dragOffset > 0f) 1 else if (dragOffset < 0f) -1 else 0
+                                        val neighbour = mirrors.getOrNull(index + neighbourDelta)
+                                        val height = neighbour?.let { rowHeights[it.id] } ?: 0
+                                        if (index < 0 || neighbour == null || height <= 0) {
+                                            // 已经顶到列表两端（或还没量到高度），不再积累位移，
+                                            // 否则整行会滑出卡片。
+                                            dragOffset = 0f
+                                        } else if (abs(dragOffset) > height * CatDragSwapRatio) {
+                                            // 越过相邻行大半个高度就换位，换位后扣掉这一行的高度，
+                                            // 视觉上正好衔接，不会跳。
+                                            viewModel.moveMirror(mirror.id, neighbourDelta)
+                                            dragOffset -= height * neighbourDelta
+                                        }
                                     }
-                                }
-                            },
-                            onDragEnd = {
-                                draggingId = null
-                                dragOffset = 0f
-                            },
-                            onEnabledChange = { enabled ->
-                                viewModel.setMirrorEnabled(mirror.id, enabled)
-                            },
-                            onTest = { viewModel.testMirror(mirror) },
-                            onApiToggle = { viewModel.setMirrorApi(mirror.id, it) },
-                            onEdit = { editing = mirror },
-                            onDelete = { viewModel.deleteMirror(mirror.id) },
-                        )
+                                },
+                                onDragEnd = {
+                                    draggingId = null
+                                    dragOffset = 0f
+                                },
+                                onEnabledChange = { enabled ->
+                                    viewModel.setMirrorEnabled(mirror.id, enabled)
+                                },
+                                onTest = { viewModel.testMirror(mirror) },
+                                onApiToggle = { viewModel.setMirrorApi(mirror.id, it) },
+                                onEdit = { editing = mirror },
+                                onDelete = { viewModel.deleteMirror(mirror.id) },
+                            )
+                        }
                     }
                 }
 
@@ -275,6 +281,9 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
         )
     }
 }
+
+/** 拖动换位的阈值：位移超过相邻行高度的这个比例就换位（1.0 = 正好一整行，手感偏迟钝）。 */
+private const val CatDragSwapRatio = 0.6f
 
 /** Miuix 的分组卡片：圆角 + surface 底色，外圈补一条淡边跟 CatCard 对齐观感。 */
 @Composable

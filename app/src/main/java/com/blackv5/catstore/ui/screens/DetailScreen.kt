@@ -385,14 +385,10 @@ private fun HeroCard(
                         Text(
                             text = buildString {
                                 append(
-                                    if (tracked.pin != null) {
-                                        "锁定 · ${tracked.pin.assetName}"
-                                    } else {
-                                        "跟随最新 Release"
-                                    },
+                                    tracked.pinLabel?.let { "锁定 · $it" } ?: "跟随最新 Release",
                                 )
                                 when (tracked.pinState) {
-                                    PinState.STALE -> append("  ·  变体已下线")
+                                    PinState.STALE -> append("  ·  变体已不提供")
                                     PinState.MISSING -> append("  ·  锁定文件缺失")
                                     else -> Unit
                                 }

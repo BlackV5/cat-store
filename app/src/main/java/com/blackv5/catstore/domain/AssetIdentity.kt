@@ -173,12 +173,26 @@ object UpdateResolver {
                     asset = asset,
                     isUpdate = isUpdate(app, release, asset),
                     pinState = PinState.NONE,
+                    siblingCount = compatible.size,
+                    pickedIndex = compatible.indexOf(asset),
                 )
             }
 
-            // 三层指纹：词元集 → glob → 变体串，都落空再退到位置回退。
-            val matched = VariantIdentity.resolvePreferredAsset(compatible, pin, release.tag)
-                ?: VariantIdentity.resolveBySamePosition(compatible, pin.pickedIndex, pin.siblingCount)
+            // 四层指纹：词元集 → glob → 变体串 → stableKey，都落空再退到位置 / ABI / 词干回退。
+            // 只有一个候选文件、且架构与锁定的一致时不存在歧义，直接认作同一个变体 ——
+            // 否则「唯一文件」也会被报成「锁定变体已下线」，这正是用户看到的那条错误提示。
+            // 架构都不一样（锁的是 armv7、新 Release 只剩 x86_64）时仍算变体丢失。
+            val single = compatible.singleOrNull()
+            val singleMatchesPin = single != null &&
+                (pin.abi.isNullOrBlank() || AssetIdentity.abiOf(single.name) == pin.abi)
+            val matched = if (singleMatchesPin) {
+                single
+            } else {
+                VariantIdentity.resolvePreferredAsset(compatible, pin, release.tag)
+                    ?: VariantIdentity.resolveBySamePosition(compatible, pin.pickedIndex, pin.siblingCount)
+                    ?: VariantIdentity.resolveByAbi(compatible, pin.abi)
+                    ?: VariantIdentity.resolveByStem(compatible, pin.assetName)
+            }
             if (matched != null) {
                 return UpdateResolution.Target(
                     tag = release.tag,
@@ -187,6 +201,8 @@ object UpdateResolver {
                     asset = matched,
                     isUpdate = isUpdate(app, release, matched),
                     pinState = PinState.MATCHED,
+                    siblingCount = compatible.size,
+                    pickedIndex = compatible.indexOf(matched),
                 )
             }
 
@@ -201,6 +217,8 @@ object UpdateResolver {
                 asset = auto,
                 isUpdate = isUpdate(app, release, auto),
                 pinState = PinState.STALE,
+                siblingCount = compatible.size,
+                pickedIndex = compatible.indexOf(auto),
             )
         }
 
@@ -256,7 +274,7 @@ object UpdateResolver {
             val delta = VersionMath.compare(candidate, current)
             if (delta != 0) return delta > 0
             // 数字相同：先用 +build（Flutter 的 `2.2.0+5598`）区分同版本的不同构建。
-            val candidateBuild = VersionMath.buildOf(asset.name)
+            val candidateBuild = VersionMath.buildFromName(asset.name)
             val installedBuild = VersionMath.buildOf(app.installedVersionName)
             if (candidateBuild != null && installedBuild != null) {
                 return candidateBuild > installedBuild
@@ -265,11 +283,11 @@ object UpdateResolver {
             if (prerelease) return false
             // 同一个 tag 重新上传了文件：digest 上面已经确认变化，算更新。
             if (VersionMath.tagsEqual(tag, app.installedTag)) return digestChanged(app, asset)
-            // 版本号没变但带了新的构建号、digest 也变了（PiliPlus 的 2.2.0.1 → 2.2.0.2 这类
-            // 同 versionName 重新构建）：算更新。digest 相同的情况在上面已经排除，
-            // 所以「只换 tag 不换文件」不会被误判。
-            if (candidateBuild != null && installedBuild == null) return true
-            return false
+            // 走到这里只剩「版本号相同、构建号单边缺失」的情况。
+            // 以前这里只要候选带构建号就返回 true，结果 Flutter 系应用（versionName 是 `2.2.1`、
+            // 文件名是 `2.2.1-217fb54f5+5655`）装完仍然一直提示有新版本。这种情况只在
+            // digest 明确变化（文件确实换了）时才算更新。
+            return digestChanged(app, asset)
         }
 
         if (candidate == null) {
