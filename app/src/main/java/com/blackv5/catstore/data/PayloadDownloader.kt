@@ -29,7 +29,10 @@ class DownloadException(message: String) : Exception(message)
  * 缓存：同一个 asset 只保留一份文件（文件名里带 digest 前 12 位），下载前先查本地。
  * 这样「下载完没装成」「装完又卸载了」都能直接复用，不用重新下一遍几十兆。
  */
-class PayloadDownloader(private val context: Context) {
+class PayloadDownloader(
+    private val context: Context,
+    private val probe: MirrorProbe = MirrorProbe(),
+) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
@@ -72,7 +75,8 @@ class PayloadDownloader(private val context: Context) {
             return@withContext DownloadedPayload(cachedFile, digestHex(asset), "本地缓存")
         }
 
-        val candidates = MirrorResolver.candidates(
+        // 探测期间也得有反馈，否则「准备下载」会在这一屏停住好几秒，看起来像卡死。
+        val rawCandidates = MirrorResolver.candidates(
             assetUrl = asset.downloadUrl,
             owner = owner,
             repo = repo,
@@ -80,6 +84,10 @@ class PayloadDownloader(private val context: Context) {
             assetName = asset.name,
             mirrors = mirrors,
         )
+        if (rawCandidates.size > 1) {
+            onProgress(DownloadProgress(0L, asset.size.takeIf { it > 0L }, "正在选择下载源"))
+        }
+        val candidates = probe.order(rawCandidates, asset.name)
         if (candidates.isEmpty()) throw DownloadException("没有可用的下载地址")
 
         val startedAt = System.currentTimeMillis()

@@ -20,7 +20,6 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Restore
@@ -64,6 +63,8 @@ import com.blackv5.catstore.ui.components.CatSecondaryIconButton
 import com.blackv5.catstore.ui.components.CatTextButton
 import com.blackv5.catstore.ui.components.CatTopBar
 import com.blackv5.catstore.ui.components.EmptyState
+import com.blackv5.catstore.ui.components.PendingLinkRow
+import com.blackv5.catstore.ui.components.PendingSelectionBar
 import com.blackv5.catstore.ui.components.ProgressBlock
 import com.blackv5.catstore.ui.components.SectionTitle
 import java.time.LocalDate
@@ -257,10 +258,36 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                 }
 
                 if (pending.isNotEmpty()) {
-                    item { SectionTitle("待关联仓库 · ${pending.size}", modifier = Modifier.padding(top = 6.dp)) }
+                    val selectMode = state.pendingSelectMode
+                    val picked = state.pendingSelection.count { pkg -> pending.any { it.packageName == pkg } }
+                    item {
+                        SectionTitle(
+                            text = "待关联仓库 · ${pending.size}",
+                            modifier = Modifier.padding(top = 6.dp),
+                        ) {
+                            CatTextButton(
+                                text = if (selectMode) "完成" else "选择",
+                                onClick = if (selectMode) viewModel::exitPendingSelect else viewModel::startPendingSelect,
+                            )
+                        }
+                    }
+                    if (selectMode) {
+                        item {
+                            PendingSelectionBar(
+                                selectedCount = picked,
+                                total = pending.size,
+                                allSelected = picked == pending.size,
+                                onToggleAll = viewModel::selectAllPending,
+                                onDelete = viewModel::deleteSelectedPending,
+                            )
+                        }
+                    }
                     items(items = pending, key = { it.packageName }) { app ->
-                        PendingRow(
+                        PendingLinkRow(
                             app = app,
+                            selectMode = selectMode,
+                            selected = app.packageName in state.pendingSelection,
+                            onToggle = { viewModel.togglePendingSelected(app.packageName) },
                             onLink = { viewModel.openLink(app.packageName) },
                             onLongClick = { pendingDelete = app },
                         )
@@ -651,46 +678,6 @@ private fun LockRow(
             CatTextButton(
                 text = if (pin != null) "解锁" else "锁定",
                 onClick = if (pin != null) onUnlock else onPickAsset,
-            )
-        }
-    }
-}
-
-/** 没有仓库的条目只需要一个动作：关联。 */
-@Composable
-private fun PendingRow(
-    app: TrackedApp,
-    onLink: () -> Unit,
-    onLongClick: () -> Unit,
-) {
-    CatCard(modifier = Modifier.combinedClickable(onClick = onLink, onLongClick = onLongClick)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CatAvatar(url = app.iconUrl, name = app.displayName, size = 36.dp)
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = app.displayName,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = app.packageName,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            CatSecondaryButton(
-                text = "关联",
-                onClick = onLink,
-                icon = Icons.Rounded.Link,
-                compact = true,
             )
         }
     }

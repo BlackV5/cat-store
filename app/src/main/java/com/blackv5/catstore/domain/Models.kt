@@ -197,6 +197,11 @@ data class ImportCandidate(
 /**
  * One row of the automatic import flow: an app waiting to be imported plus the repositories whose
  * name matched its display name. [chosen] indexes into [candidates], -1 means "do not link".
+ *
+ * [ambiguous] 表示候选里有多个**同名仓库**（owner 不同），且头部候选没有明显优势。
+ * 这种情况下排第一的那个没有任何理由更可信，静默取它等于替用户猜——猜错了会把版本一直跟到
+ * 别人的仓库上（GitHub 上每个热门应用都有一堆同名 fork）。这类条目不带默认候选
+ * （[chosen] = -1），也不会被自动入库，必须由 [AutoMatchItem.needsChoice] 走人工选择。
  */
 data class AutoMatchItem(
     val packageName: String,
@@ -208,8 +213,12 @@ data class AutoMatchItem(
     val chosen: Int = 0,
     val error: String? = null,
     val installed: Boolean = true,
+    val ambiguous: Boolean = false,
 ) {
     val chosenRepo: RepoSummary? get() = candidates.getOrNull(chosen)
+
+    /** 歧义还在：既不能自动入库，也不该允许勾选后当成「待关联」草草入库。 */
+    val needsChoice: Boolean get() = ambiguous && chosen < 0
 }
 
 /** Result of checking whether a newer Cat Store release exists on GitHub. */

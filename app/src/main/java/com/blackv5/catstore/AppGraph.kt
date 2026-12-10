@@ -8,6 +8,7 @@ import com.blackv5.catstore.data.GithubApi
 import com.blackv5.catstore.data.ImportService
 import com.blackv5.catstore.data.InstalledApps
 import com.blackv5.catstore.data.LibraryStore
+import com.blackv5.catstore.data.MirrorProbe
 import com.blackv5.catstore.data.MirrorTester
 import com.blackv5.catstore.data.PayloadDownloader
 import com.blackv5.catstore.data.SettingsStore
@@ -27,7 +28,8 @@ class AppGraph(context: Context) {
     val settings = SettingsStore(File(appContext.filesDir, "catstore/settings.json"), json)
     val library = LibraryStore(File(appContext.filesDir, "catstore/library.json"), json)
     val api = GithubApi(json) { settings.current.mirrors }
-    val downloader = PayloadDownloader(appContext)
+    val probe = MirrorProbe()
+    val downloader = PayloadDownloader(appContext, probe)
     val inspector = ApkInspector(appContext)
     val installer = ApkInstaller(appContext)
     val installedApps = InstalledApps(appContext)

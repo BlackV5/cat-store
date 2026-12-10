@@ -173,8 +173,66 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
     fun removeApp(packageName: String) {
         viewModelScope.launch {
             graph.library.remove(packageName)
-            _state.update { it.copy(downloads = it.downloads - packageName) }
+            // 顺手把多选状态清掉：删到最后一条时列表会整个消失，
+            // 留着 selectMode 只会让下次出现待关联条目时莫名其妙处于选择态。
+            val stillPending = graph.library.apps.value.any { !it.hasRepo }
+            _state.update {
+                it.copy(
+                    downloads = it.downloads - packageName,
+                    pendingSelection = it.pendingSelection - packageName,
+                    pendingSelectMode = it.pendingSelectMode && stillPending,
+                )
+            }
             postMessage("已从库中移除")
+        }
+    }
+
+    // ---- 待关联条目的多选删除 -------------------------------------------------------------
+    // 待关联列表通常是批量导入留下的「没匹配到仓库」的残留，一条条长按删太费手。
+    // 选择状态放在 StoreUiState 而不是 ImportUiState：导入页和库页共用同一份。
+
+    fun startPendingSelect() {
+        _state.update { it.copy(pendingSelectMode = true, pendingSelection = emptySet()) }
+    }
+
+    fun exitPendingSelect() {
+        _state.update { it.copy(pendingSelectMode = false, pendingSelection = emptySet()) }
+    }
+
+    fun togglePendingSelected(packageName: String) {
+        _state.update { current ->
+            val picked = current.pendingSelection
+            val next = if (packageName in picked) picked - packageName else picked + packageName
+            current.copy(pendingSelection = next)
+        }
+    }
+
+    fun selectAllPending() {
+        _state.update { current ->
+            val all = current.pendingLinks.map { it.packageName }.toSet()
+            val next = if (current.pendingSelection.containsAll(all) && all.isNotEmpty()) emptySet() else all
+            current.copy(pendingSelection = next)
+        }
+    }
+
+    fun deleteSelectedPending() {
+        val targets = _state.value.pendingSelection
+        if (targets.isEmpty()) return
+        viewModelScope.launch {
+            val removed = graph.library.removeAll(targets)
+            Diagnostics.info(
+                "LIBRARY",
+                "批量移除待关联条目 $removed 个",
+                targets.joinToString("\n"),
+            )
+            _state.update {
+                it.copy(
+                    downloads = it.downloads - targets,
+                    pendingSelectMode = false,
+                    pendingSelection = emptySet(),
+                )
+            }
+            postMessage("已移除 $removed 个待关联条目")
         }
     }
 
@@ -754,6 +812,10 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                             knownOwner.equals(it.owner, true) &&
                             knownRepo.equals(it.name, true)
                     }
+                    // 同名不同 owner：搜索会同时给出 foo/bar 和 baz/bar，谁都不是天然的正确答案。
+                    // 已经在库里的仓库是用户之前亲手选过的，可以消除歧义；
+                    // 剩下的再交给星数优势判断，只有头部不够突出时才打断流程问用户。
+                    val ambiguous = knownIndex < 0 && graph.importer.needsChoice(candidates)
                     AutoMatchItem(
                         packageName = app.packageName,
                         label = app.label,
@@ -761,7 +823,13 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                         versionCode = app.versionCode,
                         signatureSha256 = app.signatureSha256,
                         candidates = candidates,
-                        chosen = if (knownIndex >= 0) knownIndex else if (candidates.isEmpty()) -1 else 0,
+                        chosen = when {
+                            knownIndex >= 0 -> knownIndex
+                            ambiguous -> -1
+                            candidates.isEmpty() -> -1
+                            else -> 0
+                        },
+                        ambiguous = ambiguous,
                     )
                 } catch (e: CancellationException) {
                     throw e
@@ -783,7 +851,11 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                     it.copy(
                         importState = it.importState.copy(
                             matches = collected.toList(),
-                            selectedMatches = if (app.packageName in libraryPackages) picked else picked + item.packageName,
+                            selectedMatches = if (app.packageName in libraryPackages || item.needsChoice) {
+                                picked
+                            } else {
+                                picked + item.packageName
+                            },
                         ),
                     )
                 }
@@ -791,30 +863,49 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             }
             _state.update { it.copy(importState = it.importState.copy(matching = false, matchProgress = "")) }
             val finished = _state.value.importState
+            val undecided = finished.matches.count { it.needsChoice }
             Diagnostics.info(
                 "IMPORT",
-                "匹配完成 · 结果 ${finished.matches.size} 条 · 待入库 ${finished.selectedMatches.size} 条",
+                "匹配完成 · 结果 ${finished.matches.size} 条 · 待入库 ${finished.selectedMatches.size} 条" +
+                    if (undecided > 0) " · 待选择 $undecided 条" else "",
                 finished.matches.joinToString("\n") {
-                    "${it.label} → ${it.chosenRepo?.fullName ?: "无候选"}${it.error?.let { e -> "（$e）" } ?: ""}"
+                    "${it.label} → ${it.chosenRepo?.fullName ?: "无候选"}" +
+                        (if (it.needsChoice) "（同名仓库，等待选择）" else "") +
+                        (it.error?.let { e -> "（$e）" } ?: "")
                 },
             )
             // 匹配完直接入库：这一步以前要用户再点一次「导入」，是整条流程里最没信息量的点击。
             // 关掉自动导入的开关后仍然保留逐条确认。
-            if (finished.autoImport && finished.selectedMatches.isNotEmpty()) {
+            // 有同名仓库没定下来时不自动入库：此时继续就等于替用户挑了一个仓库，
+            // 而这类条目根本没进 selectedMatches，硬跑也只会把它们丢掉。
+            if (finished.autoImport && undecided == 0 && finished.selectedMatches.isNotEmpty()) {
                 // runImport 会一次性切到 importing，中间不经过「匹配结果」那一帧，列表不会闪。
                 runImport(automatic = true)
             } else {
-                _state.update { it.copy(importState = it.importState.copy(matching = false, matchProgress = "")) }
+                if (undecided > 0) postMessage("$undecided 个应用匹配到同名仓库，请选择")
             }
         }
     }
 
+    /**
+     * 选择候选仓库。[index] < 0 表示「不关联仓库」。
+     *
+     * 显式选过之后歧义就消除了：条目回到可导入状态，并自动勾上——
+     * 用户刚做完决定，没必要再让他回去点一次复选框。
+     */
     fun setMatchCandidate(packageName: String, index: Int) {
         _state.update { current ->
             current.copy(
                 importState = current.importState.copy(
                     matches = current.importState.matches.map {
-                        if (it.packageName == packageName) it.copy(chosen = index) else it
+                        if (it.packageName == packageName) it.copy(chosen = index, ambiguous = false) else it
+                    },
+                    // 选了具体仓库才顺手勾上。选「不关联」时不动勾选状态：
+                    // 已在库的条目本就不勾，免得一次误点把已关联的仓库覆盖成待关联。
+                    selectedMatches = if (index >= 0) {
+                        current.importState.selectedMatches + packageName
+                    } else {
+                        current.importState.selectedMatches
                     },
                 ),
             )
@@ -823,6 +914,10 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
 
     fun toggleMatch(packageName: String) {
         _state.update { current ->
+            // 同名仓库还没选定的条目不能勾选：勾上就等于「不带仓库入库」，把问题藏起来。
+            if (current.importState.matches.any { it.packageName == packageName && it.needsChoice }) {
+                return@update current
+            }
             val picked = current.importState.selectedMatches
             val next = if (packageName in picked) picked - packageName else picked + packageName
             current.copy(importState = current.importState.copy(selectedMatches = next))
@@ -832,10 +927,11 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
     /** 关闭自动导入后出现的批量选择：一次勾上/取消当前所有匹配结果。 */
     fun toggleAllMatches() {
         // 已在库的条目默认不参与：再导一次只是覆盖同一份记录，白白多一轮请求。
+        // 待选择的同名仓库也不参与，先让用户挑完。
         val libraryPackages = graph.library.apps.value.map { it.packageName }.toSet()
         _state.update { current ->
             val selectable = current.importState.matches
-                .filterNot { it.packageName in libraryPackages }
+                .filterNot { it.packageName in libraryPackages || it.needsChoice }
                 .map { it.packageName }
                 .toSet()
             val next = if (current.importState.selectedMatches.containsAll(selectable)) {
@@ -1003,7 +1099,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
     private fun runImport(automatic: Boolean) {
         val importUi = _state.value.importState
         if (importUi.importing) return
-        val rows = importUi.matches.filter { it.packageName in importUi.selectedMatches }
+        val rows = importUi.matches.filter { it.packageName in importUi.selectedMatches && !it.needsChoice }
         if (rows.isEmpty()) {
             if (!automatic) {
                 _state.update { it.copy(importState = it.importState.copy(error = "请至少勾选一个要导入的应用")) }
@@ -1055,12 +1151,15 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                 if (entry.hasRepo) linked++ else pending++
                 delay(40)
             }
+            // 没选定仓库的同名条目保留在列表里：它们本来就没入库，
+            // 跟着匹配清单一同清掉会让人以为「已经导入了」。
+            val leftover = _state.value.importState.matches.filter { it.needsChoice }
             _state.update {
                 it.copy(
                     importState = it.importState.copy(
                         importing = false,
                         importProgress = "",
-                        matches = emptyList(),
+                        matches = leftover,
                         selectedMatches = emptySet(),
                         selected = emptySet(),
                         report = ImportReport(imported = linked + pending, skipped = 0, failed = 0, details = details),

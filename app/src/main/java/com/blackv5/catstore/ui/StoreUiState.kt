@@ -129,6 +129,9 @@ data class StoreUiState(
     val appSignature: String? = null,
     val selfUpdate: SelfUpdate? = null,
     val message: UiMessage? = null,
+    /** 「待关联」分区的多选状态：这两个字段由库页和导入页共用，两处行为必须一致。 */
+    val pendingSelectMode: Boolean = false,
+    val pendingSelection: Set<String> = emptySet(),
 ) {
     /** Entries that were imported without a repository and still need to be linked. */
     val pendingLinks: List<TrackedApp> get() = library.filter { !it.hasRepo }

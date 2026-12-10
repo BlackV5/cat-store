@@ -55,6 +55,8 @@ import com.blackv5.catstore.ui.components.CatPrimaryButton
 import com.blackv5.catstore.ui.components.CatSecondaryButton
 import com.blackv5.catstore.ui.components.CatTextButton
 import com.blackv5.catstore.ui.components.PackageIcon
+import com.blackv5.catstore.ui.components.PendingLinkRow
+import com.blackv5.catstore.ui.components.PendingSelectionBar
 import com.blackv5.catstore.ui.components.StatusPill
 
 /**
@@ -126,6 +128,7 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
 
         // 关掉自动导入时才会走到这里：匹配结果 + 全量导入按钮。
         if (!importState.running && matched.isNotEmpty()) {
+            val undecided = matched.count { it.needsChoice }
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -144,6 +147,16 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
                 }
             }
 
+            // 同名仓库不替用户猜：这几条没选定前不会入库，也没被勾上。
+            if (undecided > 0) {
+                item {
+                    CatBanner(
+                        text = "$undecided 个应用匹配到多个同名仓库，选择后才会入库",
+                        tone = CatBannerTone.Warning,
+                    )
+                }
+            }
+
             items(items = matched, key = { it.packageName }) { item ->
                 MatchRow(
                     item = item,
@@ -155,35 +168,39 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
                 )
             }
 
-            item {
-                CatCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "确认导入 $pickCount 个",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = "已入库的条目默认跳过",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (pickCount > 0) {
+                item {
+                    CatCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "确认导入 $pickCount 个",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "已入库的条目默认跳过",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            CatPrimaryButton(
+                                text = "导入",
+                                onClick = viewModel::confirmImport,
+                                enabled = pickCount > 0,
                             )
                         }
-                        CatPrimaryButton(
-                            text = "导入",
-                            onClick = viewModel::confirmImport,
-                            enabled = pickCount > 0,
-                        )
                     }
                 }
             }
         }
 
         if (pending.isNotEmpty()) {
+            val selectMode = state.pendingSelectMode
+            val picked = state.pendingSelection.count { pkg -> pending.any { it.packageName == pkg } }
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
@@ -195,16 +212,29 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.weight(1f),
                     )
-                    Text(
-                        text = "长按删除",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    CatTextButton(
+                        text = if (selectMode) "完成" else "选择",
+                        onClick = if (selectMode) viewModel::exitPendingSelect else viewModel::startPendingSelect,
+                    )
+                }
+            }
+            if (selectMode) {
+                item {
+                    PendingSelectionBar(
+                        selectedCount = picked,
+                        total = pending.size,
+                        allSelected = picked == pending.size,
+                        onToggleAll = viewModel::selectAllPending,
+                        onDelete = viewModel::deleteSelectedPending,
                     )
                 }
             }
             items(items = pending, key = { it.packageName }) { app ->
                 PendingLinkRow(
                     app = app,
+                    selectMode = selectMode,
+                    selected = app.packageName in state.pendingSelection,
+                    onToggle = { viewModel.togglePendingSelected(app.packageName) },
                     onLink = { viewModel.openLink(app.packageName) },
                     onLongClick = { pendingDelete = app },
                 )
@@ -518,11 +548,23 @@ private fun MatchRow(
 ) {
     var menuOpen by remember(item.packageName) { mutableStateOf(false) }
     val chosen = item.chosenRepo
+    val needsChoice = item.needsChoice
 
-    CatCard(modifier = Modifier.combinedClickable(onClick = onToggle, onLongClick = onRemove)) {
+    // 待选择时整行点击直接打开候选列表——这时候勾选没有意义，
+    // 点一下就在两个同名仓库里二选一，比「先点勾选框发现点不动」顺手。
+    CatCard(
+        modifier = Modifier.combinedClickable(
+            onClick = if (needsChoice) ({ menuOpen = true }) else onToggle,
+            onLongClick = onRemove,
+        ),
+    ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = checked, onCheckedChange = { onToggle() })
+                Checkbox(
+                    checked = checked && !needsChoice,
+                    onCheckedChange = { onToggle() },
+                    enabled = !needsChoice,
+                )
                 PackageIcon(packageName = item.packageName, label = item.label, size = 32.dp)
                 Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
                     Text(
@@ -540,14 +582,20 @@ private fun MatchRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (inLibrary) {
-                    StatusPill(
+                when {
+                    needsChoice -> StatusPill(
+                        text = "需选择",
+                        container = MaterialTheme.colorScheme.errorContainer,
+                        content = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+
+                    inLibrary -> StatusPill(
                         text = "已在库",
                         container = MaterialTheme.colorScheme.surfaceVariant,
                         content = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                } else {
-                    StatusPill(
+
+                    else -> StatusPill(
                         text = "新增",
                         container = MaterialTheme.colorScheme.primaryContainer,
                         content = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -557,7 +605,12 @@ private fun MatchRow(
 
             Box(modifier = Modifier.padding(start = 90.dp, top = 2.dp)) {
                 CatSecondaryButton(
-                    text = chosen?.fullName ?: "未匹配仓库",
+                    text = when {
+                        needsChoice -> "选择仓库 · ${item.candidates.size} 个同名"
+                        chosen != null -> chosen.fullName
+                        item.candidates.isEmpty() -> "未匹配仓库"
+                        else -> "不关联仓库"
+                    },
                     onClick = { menuOpen = true },
                     icon = Icons.Rounded.Link,
                     compact = true,
@@ -566,7 +619,11 @@ private fun MatchRow(
                     expanded = menuOpen,
                     onDismissRequest = { menuOpen = false },
                     title = "关联仓库",
-                    subtitle = if (item.candidates.isEmpty()) "无候选" else "${item.candidates.size} 个候选",
+                    subtitle = when {
+                        item.candidates.isEmpty() -> "无候选"
+                        needsChoice -> "${item.candidates.size} 个候选 · 仓库名相同，请选一个"
+                        else -> "${item.candidates.size} 个候选"
+                    },
                 ) {
                     item.candidates.forEachIndexed { index, repo ->
                         CatMenuItem(
@@ -604,41 +661,26 @@ private fun MatchRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 90.dp, top = 4.dp),
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PendingLinkRow(app: TrackedApp, onLink: () -> Unit, onLongClick: () -> Unit) {
-    CatCard(modifier = Modifier.combinedClickable(onClick = onLink, onLongClick = onLongClick)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            PackageIcon(packageName = app.packageName, label = app.displayName, size = 32.dp)
-            Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
+            } else if (needsChoice) {
                 Text(
-                    text = app.displayName,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = app.packageName,
+                    text = "这些仓库名相同、来自不同账号，选错会跟到别人的版本上",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(start = 90.dp, top = 4.dp),
                 )
+            } else if (chosen != null) {
+                // 同名冲突但星数优势明显时自动选了头部：这一步是判断，不是事实，
+                // 必须写出来，否则用户永远不知道系统替他做过选择。
+                val sameName = item.candidates.count { it.name.equals(chosen.name, ignoreCase = true) }
+                if (sameName > 1) {
+                    Text(
+                        text = "同名仓库 $sameName 个，已按星数选头部 · 可点上面更换",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 90.dp, top = 4.dp),
+                    )
+                }
             }
-            CatSecondaryButton(
-                text = "关联",
-                onClick = onLink,
-                icon = Icons.Rounded.Link,
-                compact = true,
-            )
         }
     }
 }

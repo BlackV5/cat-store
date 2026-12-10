@@ -253,10 +253,13 @@ class ImportService(
                 (listOf(self) + found.filterNot { it.fullName.equals(self.fullName, true) })
                     .take(MAX_CANDIDATES)
             }
+            val duplicated = result.groupBy { it.name.lowercase() }.filterValues { it.size > 1 }
+            val ask = needsChoice(result)
             Diagnostics.info(
                 "IMPORT",
-                "匹配「$label」→ ${result.size} 个候选 · ${result.firstOrNull()?.fullName ?: "无"}",
-                "关键词 $keyword\n候选 ${result.joinToString(" / ") { it.fullName }}",
+                "匹配「$label」→ ${result.size} 个候选 · ${result.firstOrNull()?.fullName ?: "无"}" +
+                    if (duplicated.isEmpty()) "" else if (ask) " · 同名冲突，需用户选择" else " · 同名冲突但头部优势明显",
+                "关键词 $keyword\n候选 " + result.joinToString(" / ") { "${it.fullName}(${it.stars}★)" },
             )
             result
         }
@@ -306,6 +309,27 @@ class ImportService(
             .take(MAX_CANDIDATES)
     }
 
+    /**
+     * 同名仓库要不要问用户。
+     *
+     * GitHub 上同名仓库几乎是常态：PiliPlus 搜出来 4 个同名，animeko 3 个，legado 5 个，
+     * 绝大多数是 fork。如果「同名就问」，导入十来个应用要挨个选一遍，等于把自动流程废掉。
+     *
+     * 所以只在**头部候选没有明显优势**时才问：主力仓库的星数得比第二名高一个量级（3 倍以上），
+     * 并且不低于 [CONFIDENT_RANK_STARS]。达不到就说明从公开信息看不出哪个是真的，
+     * 那时候替用户猜就是在赌——赌错的表现是整个版本线跟到别人的仓库上。
+     */
+    fun needsChoice(candidates: List<RepoSummary>): Boolean {
+        val duplicated = candidates.groupBy { it.name.lowercase() }.filterValues { it.size > 1 }
+        if (duplicated.isEmpty()) return false
+        return duplicated.values.any { group ->
+            val sorted = group.sortedByDescending { it.stars }
+            val top = sorted[0].stars
+            val runnerUp = sorted[1].stars
+            !(top >= CONFIDENT_RANK_STARS && top >= runnerUp * DOMINANT_RANK_RATIO)
+        }
+    }
+
     fun installed(packageName: String): com.blackv5.catstore.domain.InstalledAppInfo? = inspector.installed(packageName)
 
     private fun sanitize(raw: TrackedApp): TrackedApp? {
@@ -353,5 +377,9 @@ class ImportService(
         const val MAX_IMPORT_BYTES = 4 * 1024 * 1024
         const val MAX_APK_BYTES = 300L * 1024L * 1024L
         const val MAX_CANDIDATES = 4
+
+        /** 头部仓库至少要这么多星，才有资格「不问用户直接选它」。 */
+        const val CONFIDENT_RANK_STARS = 20
+        const val DOMINANT_RANK_RATIO = 3
     }
 }

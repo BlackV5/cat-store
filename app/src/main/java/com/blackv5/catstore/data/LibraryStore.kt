@@ -60,6 +60,18 @@ class LibraryStore(
         }
     }
 
+    /** 批量移除：一次写盘，避免逐个 remove 触发多次 JSON 序列化与列表闪烁。 */
+    suspend fun removeAll(packageNames: Collection<String>): Int = withContext(Dispatchers.IO) {
+        if (packageNames.isEmpty()) return@withContext 0
+        mutex.withLock {
+            val targets = packageNames.toSet()
+            val kept = _apps.value.filterNot { it.packageName in targets }
+            val removed = _apps.value.size - kept.size
+            if (removed > 0) persist(kept)
+            removed
+        }
+    }
+
     suspend fun addMissing(apps: List<TrackedApp>): Int = withContext(Dispatchers.IO) {
         mutex.withLock {
             val existing = _apps.value.associateBy { it.packageName }.toMutableMap()
