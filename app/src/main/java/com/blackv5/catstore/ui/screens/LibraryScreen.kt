@@ -563,6 +563,13 @@ private fun VersionLine(app: TrackedApp, modifier: Modifier = Modifier) {
             color = MaterialTheme.colorScheme.error
         }
 
+        // 变体还在发布，只是当前设备装不了（换过设备 / 模拟器架构不同）。
+        // 这跟「已不提供」是两件事，混在一起会让人以为发布者删了文件。
+        app.pinState == PinState.INCOMPATIBLE -> {
+            text = "锁定的变体与当前设备不兼容"
+            color = MaterialTheme.colorScheme.error
+        }
+
         // 变体下线时自动兜底选的文件已经不是用户锁的那个，必须说出来，
         // 否则「已是最新」会把「被停在旧版本上」伪装成正常状态。
         app.pinState == PinState.STALE -> {

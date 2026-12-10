@@ -36,13 +36,14 @@ data class AssetPin(
 }
 
 /**
- * 锁定状态。三态由解析结果直接得出，界面上要能区分：
+ * 锁定状态。由解析结果直接得出，界面上要能区分：
  * - [MATCHED] 在最新版里找到同一个变体；
  * - [STALE] 变体已经下线，自动兜底选了别的文件（Komi 的 `variantWasLost`）；
+ * - [INCOMPATIBLE] 变体还在发布，但当前设备架构装不了它（换过设备 / 模拟器架构不同）；
  * - [MISSING] 整个候选窗口里都找不到锁定的文件。
  */
 @Serializable
-enum class PinState { NONE, MATCHED, STALE, MISSING }
+enum class PinState { NONE, MATCHED, STALE, INCOMPATIBLE, MISSING }
 
 @Serializable
 data class TrackedApp(

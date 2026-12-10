@@ -244,7 +244,14 @@ object VariantIdentity {
     ): ReleaseAsset? {
         val pinnedTokens = pin.tokens.toSet()
         if (pinnedTokens.isNotEmpty()) {
-            assets.firstOrNull { extractTokens(it.name) == pinnedTokens }?.let { return it }
+            val sameTokens = assets.filter { extractTokens(it.name) == pinnedTokens }
+            // 词元集撞车是常态而不是例外：`ani-6.4.1-arm64-v8a.apk` 与
+            // `ani-tv-6.4.1-arm64-v8a.apk` 的架构词完全一样，`firstOrNull` 会把
+            // TV 版悄悄换成手机版。多命中时必须再用词干 / stableKey 收窄。
+            if (sameTokens.size == 1) return sameTokens[0]
+            if (sameTokens.size > 1) {
+                narrowByStem(sameTokens, pin.assetName)?.let { return it }
+            }
         }
 
         val glob = pin.glob?.takeIf { it.isNotBlank() }
@@ -266,6 +273,31 @@ object VariantIdentity {
         // 比直接报「变体已下线」更接近事实（发布者改了分隔符、加了 hash 都会走到这里）。
         val key = pin.effectiveKey()
         return assets.firstOrNull { AssetIdentity.stableKey(it.name) == key }
+    }
+
+    /** 词元撞车时用词干（产品线，`ani` vs `ani-tv`）收窄，唯一命中才生效。 */
+    private fun narrowByStem(candidates: List<ReleaseAsset>, pinnedName: String): ReleaseAsset? {
+        val stem = extractBaseStem(pinnedName)
+        if (stem.isBlank()) return null
+        val sameStem = candidates.filter { extractBaseStem(it.name) == stem }
+        if (sameStem.size == 1) return sameStem[0]
+        return null
+    }
+
+    /**
+     * 词干 + 架构的组合唯一匹配。
+     *
+     * 单看词干（[resolveByStem]）或单看架构（[resolveByAbi]）在「一个仓库两条产品线」时都会失配：
+     * Animeko 同时发 `ani-*` 与 `ani-tv-*`，词干 `ani` 会命中 3 个文件，架构 `arm64` 也会命中 2 个，
+     * 但 `ani` + `arm64` 只对应一个。这一层就是用来消掉这种歧义的。
+     */
+    fun resolveByStemAndAbi(assets: List<ReleaseAsset>, pinnedAssetName: String, abi: String?): ReleaseAsset? {
+        if (abi.isNullOrBlank()) return null
+        val stem = extractBaseStem(pinnedAssetName)
+        if (stem.isBlank()) return null
+        return assets
+            .filter { extractBaseStem(it.name) == stem && AssetIdentity.abiOf(it.name) == abi }
+            .singleOrNull()
     }
 
     /**

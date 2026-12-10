@@ -248,8 +248,11 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                                     latestTag = resolution.tag,
                                     latestAssetName = resolution.asset.name,
                                     latestPublishedAt = resolution.publishedAt,
-                                    latestVersionName = archive?.versionName
-                                        ?: VersionMath.versionLabel(resolution.tag, resolution.asset.name),
+                                    latestVersionName = VersionMath.displayVersion(
+                                        archive?.versionName,
+                                        resolution.tag,
+                                        resolution.asset.name,
+                                    ),
                                     updateAvailable = false,
                                     pinState = resolution.pinState,
                                     skippedReleaseTag = it.skippedReleaseTag.takeIf { skip ->
@@ -1138,8 +1141,11 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                             latestPublishedAt = resolution.publishedAt,
                             // 缓存里没有包时不要留空：留空会让列表退回只有数字的版本号，
                             // 看起来像「最新版本没变」（Flutter 系应用还会丢掉 +build）。
-                            latestVersionName = cachedInfo?.versionName
-                                ?: VersionMath.versionLabel(resolution.tag, resolution.asset.name),
+                            latestVersionName = VersionMath.displayVersion(
+                                cachedInfo?.versionName,
+                                resolution.tag,
+                                resolution.asset.name,
+                            ),
                             updateAvailable = installed && resolution.isUpdate && !alreadyHaveFile &&
                                 !isSkipped(current, resolution.tag),
                             pinState = resolution.pinState,
@@ -1316,7 +1322,11 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                     latestTag = plan.tag,
                     latestAssetName = plan.asset.name,
                     latestPublishedAt = plan.publishedAt,
-                    latestVersionName = archive.versionName,
+                    latestVersionName = VersionMath.displayVersion(
+                        archive.versionName,
+                        plan.tag,
+                        plan.asset.name,
+                    ),
                     updateAvailable = !confirmed,
                     lastError = if (confirmed) null else "安装结果未确认，请重新检查更新",
                     lastCheckedAt = System.currentTimeMillis(),

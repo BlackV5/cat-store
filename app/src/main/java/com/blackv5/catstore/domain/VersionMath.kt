@@ -179,14 +179,51 @@ object VersionMath {
         token.length >= 6 && token.any { it.isDigit() } && token.any { it.isLetter() }
 
     /**
-     * 界面上展示的版本：版本号后面补上构建号（`2.2.1+5655`）。
-     * 纯版本号无法区分同 versionName 的不同构建，PiliPlus 这类仓库的锁定识别全靠它。
+     * 文件名里紧跟版本号的 commit 短 hash。
+     *
+     * PiliPlus 的文件名是 `2.2.1-217fb54f5+5655`：`-217fb54f5` 是构建时插入的 commit，
+     * `+5655` 是 Flutter 的 build number。真正能区分「同版本不同构建」的是 commit，
+     * 界面上显示 `2.2.1-217fb54f5` 才和发布页一致，`+5655` 没有意义。
+     */
+    fun revisionFromName(name: String?): String? {
+        if (name.isNullOrBlank()) return null
+        val base = name.substringBeforeLast('.', name)
+        val version = versionFromName(name) ?: return null
+        val core = version.substringBefore('+')
+        val at = base.indexOf(core)
+        if (at < 0) return null
+        // 只看紧邻版本号的那一段，避免把 ABI / 渠道词当成 commit。
+        val first = base.substring(at + core.length)
+            .split('-', '_', '+', '.')
+            .firstOrNull { it.isNotBlank() } ?: return null
+        return first.takeIf { isCommitHash(it) }
+    }
+
+    /**
+     * 界面上展示的版本：`版本-commit`（有 commit 时）或 `版本+构建号`（只有 build number 时）。
+     * 纯版本号无法区分同 versionName 的不同构建，PiliPlus 这类仓库全靠它。
      */
     fun versionLabel(tag: String?, assetName: String?): String? {
         val version = pickVersion(tag, assetName) ?: return null
         if ('+' in version) return version
+        revisionFromName(assetName)?.let { return "$version-$it" }
         val build = buildFromName(assetName) ?: return version
         return "$version+$build"
+    }
+
+    /**
+     * 下载过 APK 之后展示的版本：以文件里真实的 versionName 为基准，
+     * 再补上文件名里的 commit / 构建号。
+     *
+     * 为什么不直接用 versionName：Flutter 系应用（PiliPlus）的 versionName 只有 `2.2.1`，
+     * 同版本重建后版本号不变，界面看不出差异；文件名里的 `-217fb54f5` 才是这次构建的身份。
+     */
+    fun displayVersion(apkVersionName: String?, tag: String?, assetName: String?): String? {
+        val base = apkVersionName?.takeIf { isVersionLike(it) } ?: return versionLabel(tag, assetName)
+        if (base.contains('+') || base.contains('-')) return base
+        revisionFromName(assetName)?.let { return "$base-$it" }
+        val build = buildFromName(assetName) ?: return base
+        return "$base+$build"
     }
 
     /**

@@ -389,6 +389,7 @@ private fun HeroCard(
                                 )
                                 when (tracked.pinState) {
                                     PinState.STALE -> append("  ·  变体已不提供")
+                                    PinState.INCOMPATIBLE -> append("  ·  与当前设备不兼容")
                                     PinState.MISSING -> append("  ·  锁定文件缺失")
                                     else -> Unit
                                 }

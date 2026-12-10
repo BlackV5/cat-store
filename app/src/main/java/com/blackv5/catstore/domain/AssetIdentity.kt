@@ -161,7 +161,10 @@ object UpdateResolver {
         val candidates = if (pin != null && !app.fallbackToOlderReleases) usable.take(1) else usable
 
         for (release in candidates) {
-            val compatible = release.assets.filter { AssetPicker.isCompatible(it.name, deviceAbis) }
+            // 「全部 APK」与「设备能装的 APK」必须分开看：锁定的变体可能仍在正常发布，
+            // 只是当前设备装不了（换了设备、模拟器架构不同），那种情况不能报成「变体已下线」。
+            val apks = release.assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
+            val compatible = apks.filter { AssetPicker.isCompatible(it.name, deviceAbis) }
             if (compatible.isEmpty()) continue
 
             if (pin == null) {
@@ -178,7 +181,7 @@ object UpdateResolver {
                 )
             }
 
-            // 四层指纹：词元集 → glob → 变体串 → stableKey，都落空再退到位置 / ABI / 词干回退。
+            // 四层指纹：词元集 → glob → 变体串 → stableKey，都落空再退到位置 / 词干+架构 / 架构 / 词干回退。
             // 只有一个候选文件、且架构与锁定的一致时不存在歧义，直接认作同一个变体 ——
             // 否则「唯一文件」也会被报成「锁定变体已下线」，这正是用户看到的那条错误提示。
             // 架构都不一样（锁的是 armv7、新 Release 只剩 x86_64）时仍算变体丢失。
@@ -188,10 +191,7 @@ object UpdateResolver {
             val matched = if (singleMatchesPin) {
                 single
             } else {
-                VariantIdentity.resolvePreferredAsset(compatible, pin, release.tag)
-                    ?: VariantIdentity.resolveBySamePosition(compatible, pin.pickedIndex, pin.siblingCount)
-                    ?: VariantIdentity.resolveByAbi(compatible, pin.abi)
-                    ?: VariantIdentity.resolveByStem(compatible, pin.assetName)
+                resolvePinned(compatible, pin, release.tag)
             }
             if (matched != null) {
                 return UpdateResolution.Target(
@@ -203,6 +203,24 @@ object UpdateResolver {
                     pinState = PinState.MATCHED,
                     siblingCount = compatible.size,
                     pickedIndex = compatible.indexOf(matched),
+                )
+            }
+
+            // 设备兼容子集里没找到 → 放到「全部 APK」里再找一次。
+            // 找到了说明变体还在发布，只是当前设备装不了，如实标成 INCOMPATIBLE，
+            // 而不是 fail-open 随便装一个别的文件再骗用户说「变体已不提供」。
+            val outside = resolvePinned(apks, pin, release.tag)
+            if (outside != null) {
+                val fits = AssetPicker.isCompatible(outside.name, deviceAbis)
+                return UpdateResolution.Target(
+                    tag = release.tag,
+                    publishedAt = release.publishedAt,
+                    prerelease = release.prerelease,
+                    asset = outside,
+                    isUpdate = fits && isUpdate(app, release, outside),
+                    pinState = if (fits) PinState.MATCHED else PinState.INCOMPATIBLE,
+                    siblingCount = if (fits) compatible.size else apks.size,
+                    pickedIndex = if (fits) compatible.indexOf(outside).coerceAtLeast(0) else apks.indexOf(outside),
                 )
             }
 
@@ -228,6 +246,19 @@ object UpdateResolver {
             UpdateResolution.NoCompatibleAsset
         }
     }
+
+    /**
+     * 按锁定指纹在一批候选文件里定位同一个变体：指纹四层 → 位置 → 词干+架构 → 架构 → 词干。
+     *
+     * 顺序是有讲究的：越靠前越精确。`resolveByStemAndAbi` 排在纯架构 / 纯词干之前，
+     * 因为「一个仓库两条产品线」时（ani / ani-tv）只有两者合起来才唯一。
+     */
+    private fun resolvePinned(assets: List<ReleaseAsset>, pin: AssetPin, tag: String?): ReleaseAsset? =
+        VariantIdentity.resolvePreferredAsset(assets, pin, tag)
+            ?: VariantIdentity.resolveBySamePosition(assets, pin.pickedIndex, pin.siblingCount)
+            ?: VariantIdentity.resolveByStemAndAbi(assets, pin.assetName, pin.abi)
+            ?: VariantIdentity.resolveByAbi(assets, pin.abi)
+            ?: VariantIdentity.resolveByStem(assets, pin.assetName)
 
     /**
      * Whether [asset] from [release] is newer than what the device currently runs.
