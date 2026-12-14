@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -149,10 +150,13 @@ fun CatMenuDivider() {
 }
 
 /**
- * 菜单里的状态标签（例如「API 已开」）。
+ * 菜单里的状态标签（例如「API 已开」），也是「点这里会弹菜单」的触发器。
  *
- * [expandable] 给「当前值」型的触发器用（主题、时间、镜像数这些）：带一枚向下的箭头，
+ * [expandable] 给「当前值」型的触发器用（主题、时间、底栏样式这些）：带一枚向下的箭头，
  * 否则一排灰底小字看起来只是状态，根本看不出点下去会弹出菜单。
+ *
+ * 尺寸按「能点」做：最小高度 32dp、圆角 10dp、字号 labelLarge，箭头 18dp。
+ * 之前是 8dp 圆角 + labelMedium + 2dp 竖内边距，看起来像状态徽标，手指也不好按。
  */
 @Composable
 fun CatMenuPill(
@@ -162,14 +166,15 @@ fun CatMenuPill(
 ) {
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(color.copy(alpha = 0.14f))
-            .padding(start = 7.dp, top = 2.dp, end = if (expandable) 4.dp else 7.dp, bottom = 2.dp),
+            .clip(RoundedCornerShape(10.dp))
+            .background(color.copy(alpha = 0.16f))
+            .heightIn(min = 32.dp)
+            .padding(start = 12.dp, end = if (expandable) 6.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelLarge,
             color = color,
             maxLines = 1,
         )
@@ -179,8 +184,8 @@ fun CatMenuPill(
                 contentDescription = null,
                 tint = color.copy(alpha = 0.9f),
                 modifier = Modifier
-                    .padding(start = 1.dp)
-                    .size(15.dp),
+                    .padding(start = 2.dp)
+                    .size(18.dp),
             )
         }
     }

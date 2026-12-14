@@ -1,8 +1,11 @@
 package com.blackv5.catstore.ui.screens
 
 import android.app.TimePickerDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -46,6 +49,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -58,7 +62,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.blackv5.catstore.BuildConfig
 import com.blackv5.catstore.data.MirrorResolver
-import com.blackv5.catstore.domain.AppSettings
 import com.blackv5.catstore.domain.DarkStyle
 import com.blackv5.catstore.domain.MirrorSetting
 import com.blackv5.catstore.domain.MirrorTestResult
@@ -99,6 +102,7 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
     var editing by remember { mutableStateOf<MirrorSetting?>(null) }
     var themeMenu by remember { mutableStateOf(false) }
     var darkStyleMenu by remember { mutableStateOf(false) }
+    var barStyleMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val settings = state.settings
     val pickTime: (Int, (Int) -> Unit) -> Unit = { initial, onPicked ->
@@ -136,44 +140,35 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
 
         item { SettingsSectionTitle("外观") }
         item {
+            // 外观只留「标题 + 当前值」：说明文字全去掉，一行读起来就是「这项现在是什么」。
+            // 菜单挂在右侧胶囊上而不是整行上，点开就从胶囊正下方展开，跟按下的位置对得上。
             SettingsCard {
-                // 菜单挂在行上而不是屏幕中央：点哪一行，就从那一行下方展开（下方放不下时自动向上翻）。
-                Box {
-                    BasicComponent(
-                        title = "主题",
-                        summary = themeSummary(settings),
-                        onClick = { themeMenu = true },
-                        endActions = {
-                            CatMenuPill(
-                                text = themeModeLabel(settings.themeMode),
-                                color = if (settings.themeMode == ThemeMode.SYSTEM) {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                } else {
-                                    MaterialTheme.colorScheme.secondary
-                                },
-                                expandable = true,
-                            )
-                        },
-                    )
-                    CatDropdownMenu(
-                        expanded = themeMenu,
-                        onDismissRequest = { themeMenu = false },
-                        title = "主题",
-                    ) {
-                        ThemeMode.entries.forEach { mode ->
-                            CatMenuItem(
-                                text = themeModeLabel(mode),
-                                onClick = {
-                                    themeMenu = false
-                                    viewModel.setThemeMode(mode)
-                                },
-                                trailing = if (mode == settings.themeMode) {
-                                    { CatMenuPill(text = "当前", color = MaterialTheme.colorScheme.secondary) }
-                                } else {
-                                    null
-                                },
-                            )
-                        }
+                MenuRow(
+                    title = "主题",
+                    value = themeModeLabel(settings.themeMode),
+                    valueColor = if (settings.themeMode == ThemeMode.SYSTEM) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.secondary
+                    },
+                    expanded = themeMenu,
+                    onOpen = { themeMenu = true },
+                    onDismiss = { themeMenu = false },
+                    menuTitle = "主题",
+                ) {
+                    ThemeMode.entries.forEach { mode ->
+                        CatMenuItem(
+                            text = themeModeLabel(mode),
+                            onClick = {
+                                themeMenu = false
+                                viewModel.setThemeMode(mode)
+                            },
+                            trailing = if (mode == settings.themeMode) {
+                                { CatMenuPill(text = "当前", color = MaterialTheme.colorScheme.secondary) }
+                            } else {
+                                null
+                            },
+                        )
                     }
                 }
                 if (settings.themeMode == ThemeMode.SCHEDULED) {
@@ -207,55 +202,63 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                     )
                 }
                 SettingsDivider()
-                Box {
-                    BasicComponent(
-                        title = "深色风格",
-                        summary = if (settings.darkStyle == DarkStyle.PURE_BLACK) {
-                            "OLED 纯黑更省电"
-                        } else {
-                            "深灰底，卡片有层次"
-                        },
-                        onClick = { darkStyleMenu = true },
-                        endActions = {
-                            CatMenuPill(
-                                text = if (settings.darkStyle == DarkStyle.PURE_BLACK) "纯黑" else "普通黑",
-                                color = if (settings.darkStyle == DarkStyle.PURE_BLACK) {
-                                    MaterialTheme.colorScheme.secondary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                expandable = true,
-                            )
-                        },
-                    )
-                    CatDropdownMenu(
-                        expanded = darkStyleMenu,
-                        onDismissRequest = { darkStyleMenu = false },
-                        title = "深色风格",
-                    ) {
-                        DarkStyle.entries.forEach { style ->
-                            CatMenuItem(
-                                text = if (style == DarkStyle.PURE_BLACK) "纯黑（OLED）" else "普通黑",
-                                onClick = {
-                                    darkStyleMenu = false
-                                    viewModel.setDarkStyle(style)
-                                },
-                                trailing = if (style == settings.darkStyle) {
-                                    { CatMenuPill(text = "当前", color = MaterialTheme.colorScheme.secondary) }
-                                } else {
-                                    null
-                                },
-                            )
-                        }
+                MenuRow(
+                    title = "深色风格",
+                    value = if (settings.darkStyle == DarkStyle.PURE_BLACK) "纯黑" else "普通黑",
+                    valueColor = if (settings.darkStyle == DarkStyle.PURE_BLACK) {
+                        MaterialTheme.colorScheme.secondary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    expanded = darkStyleMenu,
+                    onOpen = { darkStyleMenu = true },
+                    onDismiss = { darkStyleMenu = false },
+                    menuTitle = "深色风格",
+                ) {
+                    DarkStyle.entries.forEach { style ->
+                        CatMenuItem(
+                            text = if (style == DarkStyle.PURE_BLACK) "纯黑（OLED）" else "普通黑",
+                            onClick = {
+                                darkStyleMenu = false
+                                viewModel.setDarkStyle(style)
+                            },
+                            trailing = if (style == settings.darkStyle) {
+                                { CatMenuPill(text = "当前", color = MaterialTheme.colorScheme.secondary) }
+                            } else {
+                                null
+                            },
+                        )
                     }
                 }
                 SettingsDivider()
-                SettingsSwitchRow(
-                    title = "悬浮底栏",
-                    summary = "胶囊样式，浮在内容上",
-                    checked = settings.floatingBottomBar,
-                    onCheckedChange = viewModel::setFloatingBottomBar,
-                )
+                MenuRow(
+                    title = "底栏样式",
+                    value = if (settings.floatingBottomBar) "悬浮" else "贴底",
+                    valueColor = if (settings.floatingBottomBar) {
+                        MaterialTheme.colorScheme.secondary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    expanded = barStyleMenu,
+                    onOpen = { barStyleMenu = true },
+                    onDismiss = { barStyleMenu = false },
+                    menuTitle = "底栏样式",
+                ) {
+                    listOf(false to "贴底", true to "悬浮（胶囊）").forEach { (floating, label) ->
+                        CatMenuItem(
+                            text = label,
+                            onClick = {
+                                barStyleMenu = false
+                                viewModel.setFloatingBottomBar(floating)
+                            },
+                            trailing = if (floating == settings.floatingBottomBar) {
+                                { CatMenuPill(text = "当前", color = MaterialTheme.colorScheme.secondary) }
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
             }
         }
 
@@ -395,9 +398,13 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                     },
                 )
                 SettingsDivider()
-                BasicComponent(
-                    title = "应用签名",
-                    summary = state.appSignature?.let { "${it.take(20)}…" } ?: "读取失败",
+                SignatureRow(
+                    signature = state.appSignature,
+                    onCopy = { text ->
+                        context.getSystemService(ClipboardManager::class.java)
+                            ?.setPrimaryClip(ClipData.newPlainText("Cat Store 签名", text))
+                        viewModel.notify("签名已复制")
+                    },
                 )
             }
         }
@@ -528,7 +535,9 @@ private fun PermissionRow(
                         MaterialTheme.colorScheme.onErrorContainer
                     },
                 )
-                if (onClick != null) {
+                // 箭头只在「点了会跳去授权」时出现；已允许的行点了只是刷新状态，
+                // 再挂一个箭头容易被读成「还有二级页面」。
+                if (onClick != null && !granted) {
                     Icon(
                         imageVector = Icons.Rounded.ChevronRight,
                         contentDescription = null,
@@ -541,19 +550,80 @@ private fun PermissionRow(
     )
 }
 
+/**
+ * 「标题 + 右侧当前值」的一行：点行或点胶囊，菜单都从胶囊正下方展开。
+ *
+ * 之前菜单挂在整行上，会从行首弹出，跟按下的胶囊隔着半个屏幕宽度；把菜单放进胶囊自己的
+ * `Box` 里，锚点就是胶囊，位置直观。M3 的 DropdownMenu 会在贴边时自动水平翻转。
+ */
+@Composable
+private fun MenuRow(
+    title: String,
+    value: String,
+    valueColor: Color,
+    expanded: Boolean,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+    menuTitle: String,
+    menu: @Composable () -> Unit,
+) {
+    BasicComponent(
+        title = title,
+        summary = null,
+        onClick = onOpen,
+        endActions = {
+            Box {
+                CatMenuPill(text = value, color = valueColor, expandable = true)
+                CatDropdownMenu(
+                    expanded = expanded,
+                    onDismissRequest = onDismiss,
+                    title = menuTitle,
+                ) {
+                    menu()
+                }
+            }
+        },
+    )
+}
+
+/** 应用签名整串显示：SHA-256 是 64 位十六进制，截断成「前 20 位…」等于没给。点一下复制。 */
+@Composable
+private fun SignatureRow(signature: String?, onCopy: (String) -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = signature != null) { signature?.let(onCopy) }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "应用签名",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            if (signature != null) {
+                Text(
+                    text = "点击复制",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+        Text(
+            text = signature ?: "读取失败",
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+}
+
 private fun themeModeLabel(mode: ThemeMode): String = when (mode) {
     ThemeMode.SYSTEM -> "跟随系统"
     ThemeMode.LIGHT -> "浅色"
     ThemeMode.DARK -> "深色"
     ThemeMode.SCHEDULED -> "定时"
-}
-
-private fun themeSummary(settings: AppSettings): String = when (settings.themeMode) {
-    ThemeMode.SYSTEM -> "跟系统走"
-    ThemeMode.LIGHT -> "固定浅色"
-    ThemeMode.DARK -> "固定深色"
-    ThemeMode.SCHEDULED -> "${formatMinuteOfDay(settings.darkStartMinute)}–" +
-        "${formatMinuteOfDay(settings.darkEndMinute)} 深色"
 }
 
 /**

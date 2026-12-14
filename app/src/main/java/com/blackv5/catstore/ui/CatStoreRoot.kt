@@ -4,6 +4,7 @@ import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -74,15 +75,15 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
 
     LaunchedEffect(state.tab) {
         val target = state.tab.ordinal
-        // 只在「目标页 ≠ 当前页，且没有正在进行的滑动」时主动滚；否则会和手指拖拽抢同一个滚动。
-        if (pagerState.currentPage != target && !pagerState.isScrollInProgress) {
-            pagerState.animateScrollToPage(target)
-        }
+        // 判定用 targetPage：动画途中 currentPage 已经跨到中间页了，拿它判断会自己打断自己。
+        if (pagerState.targetPage != target) pagerState.animateScrollToPage(target)
     }
 
     LaunchedEffect(pagerState) {
-        // 手指滑到哪一页，底栏高亮就跟到哪一页（不等松手落位）。
-        snapshotFlow { pagerState.currentPage }.collect { page ->
+        // 只有「落定」的页才回写 tab。原来跟的是 currentPage，0→2 的动画路过第 1 页时会被
+        // 立即当成「用户选了第 1 页」，动画被取消并停在两页之间 —— 表现为点了卡在中间、
+        // 也没法从最左一页直接跳到最右一页。
+        snapshotFlow { pagerState.settledPage }.collect { page ->
             val tab = MainTab.entries.getOrNull(page) ?: return@collect
             if (viewModel.state.value.tab != tab) viewModel.selectTab(tab)
         }
@@ -234,24 +235,7 @@ private fun CatBottomBar(
                 showDivider = false,
                 defaultWindowInsetsPadding = false,
             ) {
-                NavigationBarItem(
-                    selected = selected == MainTab.Library,
-                    onClick = { onSelect(MainTab.Library) },
-                    icon = Icons.Rounded.Apps,
-                    label = "应用库",
-                )
-                NavigationBarItem(
-                    selected = selected == MainTab.Discover,
-                    onClick = { onSelect(MainTab.Discover) },
-                    icon = Icons.Rounded.Explore,
-                    label = "发现",
-                )
-                NavigationBarItem(
-                    selected = selected == MainTab.Settings,
-                    onClick = { onSelect(MainTab.Settings) },
-                    icon = Icons.Rounded.Settings,
-                    label = "设置",
-                )
+                NavItems(selected = selected, onSelect = onSelect)
             }
         }
         return
@@ -263,24 +247,30 @@ private fun CatBottomBar(
             .catQuietGlass(shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)),
     ) {
         NavigationBar(color = Color.Transparent, showDivider = false) {
-            NavigationBarItem(
-                selected = selected == MainTab.Library,
-                onClick = { onSelect(MainTab.Library) },
-                icon = Icons.Rounded.Apps,
-                label = "应用库",
-            )
-            NavigationBarItem(
-                selected = selected == MainTab.Discover,
-                onClick = { onSelect(MainTab.Discover) },
-                icon = Icons.Rounded.Explore,
-                label = "发现",
-            )
-            NavigationBarItem(
-                selected = selected == MainTab.Settings,
-                onClick = { onSelect(MainTab.Settings) },
-                icon = Icons.Rounded.Settings,
-                label = "设置",
-            )
+            NavItems(selected = selected, onSelect = onSelect)
         }
     }
+}
+
+/** 三个入口的排列顺序与 [MainTab] 一致：左边「发现」，中间「应用库」，右边「设置」。 */
+@Composable
+private fun RowScope.NavItems(selected: MainTab, onSelect: (MainTab) -> Unit) {
+    NavigationBarItem(
+        selected = selected == MainTab.Discover,
+        onClick = { onSelect(MainTab.Discover) },
+        icon = Icons.Rounded.Explore,
+        label = "发现",
+    )
+    NavigationBarItem(
+        selected = selected == MainTab.Library,
+        onClick = { onSelect(MainTab.Library) },
+        icon = Icons.Rounded.Apps,
+        label = "应用库",
+    )
+    NavigationBarItem(
+        selected = selected == MainTab.Settings,
+        onClick = { onSelect(MainTab.Settings) },
+        icon = Icons.Rounded.Settings,
+        label = "设置",
+    )
 }

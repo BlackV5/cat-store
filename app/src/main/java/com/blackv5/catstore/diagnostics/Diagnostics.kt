@@ -201,9 +201,23 @@ object Diagnostics {
             runCatching { json.decodeFromString(LogEntry.serializer(), line) }.getOrNull()
         }
         if (restored.isEmpty()) return
+        // 序号必须从历史的最大值接着往下发：AtomicLong 每个进程都从 0 起，
+        // 回读之后新写的条目会和上一会话的条目撞序号，界面用序号当列表 key 会直接抛
+        // 「Key was already used」，表现就是「一进故障日志就闪退」。
+        // 旧版本落的行没有 seq（反序列化为 0），这里就地补一个，保证全局唯一。
+        var next = restored.maxOf { it.seq }
+        val normalized = restored.map { entry ->
+            if (entry.seq > 0L) {
+                entry
+            } else {
+                next += 1
+                entry.copy(seq = next)
+            }
+        }
+        sequence.set(next)
         synchronized(lock) {
             buffer.clear()
-            buffer.addAll(restored)
+            buffer.addAll(normalized)
         }
         publish()
     }

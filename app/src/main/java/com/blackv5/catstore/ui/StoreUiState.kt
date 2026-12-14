@@ -10,9 +10,13 @@ import com.blackv5.catstore.domain.RepoSummary
 import com.blackv5.catstore.domain.SelfUpdate
 import com.blackv5.catstore.domain.TrackedApp
 
+/**
+ * 主页面顺序就是底栏顺序、也就是横滑顺序：发现 → 应用库 → 设置。
+ * 枚举 ordinal 同时当 Pager 页码用，改动顺序等于同时改底栏与横滑，不要在别处再写死下标。
+ */
 enum class MainTab {
-    Library,
     Discover,
+    Library,
     Settings,
 }
 

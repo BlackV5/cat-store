@@ -76,11 +76,14 @@ fun DiagnosticsScreen(viewModel: StoreViewModel) {
     var confirmClear by remember { mutableStateOf(false) }
 
     val visible = remember(entries, filter) {
-        when (filter) {
+        val filtered = when (filter) {
             LogFilter.All -> entries
             LogFilter.Problems -> entries.filter { it.level == LogLevel.WARN || it.level == LogLevel.ERROR }
             LogFilter.Errors -> entries.filter { it.level == LogLevel.ERROR }
         }.asReversed()
+        // 列表 key 用序号，一旦出现重复 LazyColumn 会抛「Key was already used」整页崩掉，
+        // 所以这里再兜一层：历史日志的序号理论上可能撞车，撞了就只留先出现的。
+        filtered.distinctBy { entryKey(it) }
     }
     val problemCount = entries.count { it.level == LogLevel.WARN || it.level == LogLevel.ERROR }
 
