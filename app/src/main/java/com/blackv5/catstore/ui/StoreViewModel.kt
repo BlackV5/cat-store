@@ -15,6 +15,7 @@ import com.blackv5.catstore.diagnostics.Diagnostics
 import com.blackv5.catstore.domain.AssetIdentity
 import com.blackv5.catstore.domain.AssetPicker
 import com.blackv5.catstore.domain.AutoMatchItem
+import com.blackv5.catstore.domain.DarkStyle
 import com.blackv5.catstore.domain.DownloadProgress
 import com.blackv5.catstore.domain.ImportCandidate
 import com.blackv5.catstore.domain.ImportReport
@@ -24,6 +25,7 @@ import com.blackv5.catstore.domain.PinState
 import com.blackv5.catstore.domain.ReleaseAsset
 import com.blackv5.catstore.domain.ReleaseInfo
 import com.blackv5.catstore.domain.SelfUpdate
+import com.blackv5.catstore.domain.ThemeMode
 import com.blackv5.catstore.domain.TrackedApp
 import com.blackv5.catstore.domain.UpdateResolution
 import com.blackv5.catstore.domain.UpdateResolver
@@ -45,7 +47,7 @@ import java.io.File
 
 class StoreViewModel(private val graph: AppGraph) : ViewModel() {
 
-    private val _state = MutableStateFlow(StoreUiState())
+    private val _state = MutableStateFlow(StoreUiState(settings = graph.initialSettings))
     val state: StateFlow<StoreUiState> = _state.asStateFlow()
 
     private val installJobs = mutableMapOf<String, Job>()
@@ -769,6 +771,28 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
 
     fun setAutoCheckOnLaunch(enabled: Boolean) {
         viewModelScope.launch { graph.settings.setAutoCheckOnLaunch(enabled) }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { graph.settings.setThemeMode(mode) }
+    }
+
+    fun setDarkStyle(style: DarkStyle) {
+        viewModelScope.launch { graph.settings.setDarkStyle(style) }
+    }
+
+    fun setNightStart(minuteOfDay: Int) {
+        val current = graph.settings.current
+        viewModelScope.launch { graph.settings.setNightWindow(minuteOfDay, current.darkEndMinute) }
+    }
+
+    fun setNightEnd(minuteOfDay: Int) {
+        val current = graph.settings.current
+        viewModelScope.launch { graph.settings.setNightWindow(current.darkStartMinute, minuteOfDay) }
+    }
+
+    fun setFloatingBottomBar(enabled: Boolean) {
+        viewModelScope.launch { graph.settings.setFloatingBottomBar(enabled) }
     }
 
     fun setMirrorEnabled(id: String, enabled: Boolean) {

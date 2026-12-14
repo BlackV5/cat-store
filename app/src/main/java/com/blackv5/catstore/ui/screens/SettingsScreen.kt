@@ -1,5 +1,6 @@
 package com.blackv5.catstore.ui.screens
 
+import android.app.TimePickerDialog
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -49,6 +50,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,8 +58,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.blackv5.catstore.BuildConfig
 import com.blackv5.catstore.data.MirrorResolver
+import com.blackv5.catstore.domain.AppSettings
+import com.blackv5.catstore.domain.DarkStyle
 import com.blackv5.catstore.domain.MirrorSetting
 import com.blackv5.catstore.domain.MirrorTestResult
+import com.blackv5.catstore.domain.ThemeMode
 import com.blackv5.catstore.ui.StoreUiState
 import com.blackv5.catstore.ui.StoreViewModel
 import com.blackv5.catstore.ui.components.CatCenterMenu
@@ -68,8 +73,11 @@ import com.blackv5.catstore.ui.components.CatMenuItem
 import com.blackv5.catstore.ui.components.CatMenuPill
 import com.blackv5.catstore.ui.components.CatPrimaryButton
 import com.blackv5.catstore.ui.components.CatSecondaryButton
+import com.blackv5.catstore.ui.components.CatStoreIcon
 import com.blackv5.catstore.ui.components.CatTextButton
 import com.blackv5.catstore.ui.components.CatTopBar
+import com.blackv5.catstore.ui.components.StatusPill
+import com.blackv5.catstore.ui.theme.formatMinuteOfDay
 import kotlin.math.abs
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
@@ -90,9 +98,22 @@ import top.yukonga.miuix.kmp.basic.Switch as MiuixSwitch
 fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
     var addDialog by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<MirrorSetting?>(null) }
+    var themeMenu by remember { mutableStateOf(false) }
+    var darkStyleMenu by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val settings = state.settings
+    val pickTime: (Int, (Int) -> Unit) -> Unit = { initial, onPicked ->
+        TimePickerDialog(
+            context,
+            { _, hour, minute -> onPicked(hour * 60 + minute) },
+            initial / 60,
+            initial % 60,
+            true,
+        ).show()
+    }
 
     CatGlassScreen(
-        header = { CatTopBar(title = "设置", subtitle = "更新、镜像与签名") },
+        header = { CatTopBar(title = "设置", subtitle = "更新、外观与镜像") },
         bottomPadding = 150.dp,
     ) {
         item { SettingsSectionTitle("更新行为") }
@@ -110,6 +131,78 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                     summary = "打开应用后自动刷新库中应用的 Release 状态",
                     checked = state.settings.autoCheckOnLaunch,
                     onCheckedChange = viewModel::setAutoCheckOnLaunch,
+                )
+            }
+        }
+
+        item { SettingsSectionTitle("外观") }
+        item {
+            SettingsCard {
+                BasicComponent(
+                    title = "主题",
+                    summary = themeSummary(settings),
+                    onClick = { themeMenu = true },
+                    endActions = {
+                        CatMenuPill(
+                            text = themeModeLabel(settings.themeMode),
+                            color = if (settings.themeMode == ThemeMode.SYSTEM) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.secondary
+                            },
+                        )
+                    },
+                )
+                if (settings.themeMode == ThemeMode.SCHEDULED) {
+                    SettingsDivider()
+                    BasicComponent(
+                        title = "深色开始",
+                        summary = "到点自动切到深色；跨零点（如 22:00 → 07:00）直接按时间先后判断",
+                        onClick = {
+                            pickTime(settings.darkStartMinute) { viewModel.setNightStart(it) }
+                        },
+                        endActions = {
+                            CatMenuPill(text = formatMinuteOfDay(settings.darkStartMinute))
+                        },
+                    )
+                    SettingsDivider()
+                    BasicComponent(
+                        title = "深色结束",
+                        summary = "到点回到浅色",
+                        onClick = {
+                            pickTime(settings.darkEndMinute) { viewModel.setNightEnd(it) }
+                        },
+                        endActions = {
+                            CatMenuPill(text = formatMinuteOfDay(settings.darkEndMinute))
+                        },
+                    )
+                }
+                SettingsDivider()
+                BasicComponent(
+                    title = "深色风格",
+                    summary = if (settings.darkStyle == DarkStyle.PURE_BLACK) {
+                        "纯黑：背景压到 #000000，OLED 省电、对比更强"
+                    } else {
+                        "普通黑：深灰底，卡片与分割线之间保留一点层次"
+                    },
+                    onClick = { darkStyleMenu = true },
+                    endActions = {
+                        CatMenuPill(
+                            text = if (settings.darkStyle == DarkStyle.PURE_BLACK) "纯黑" else "普通黑",
+                            color = if (settings.darkStyle == DarkStyle.PURE_BLACK) {
+                                MaterialTheme.colorScheme.secondary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    },
+                )
+                SettingsDivider()
+                SettingsSwitchRow(
+                    title = "悬浮底栏",
+                    summary = "底栏变成圆角胶囊浮在内容上方；关闭则贴着屏幕底边显示",
+                    checked = settings.floatingBottomBar,
+                    onCheckedChange = viewModel::setFloatingBottomBar,
                 )
             }
         }
@@ -213,12 +306,16 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
             )
         }
 
-        item { SettingsSectionTitle("安装与签名") }
+        item { SettingsSectionTitle("权限状态") }
         item {
             SettingsCard {
                 BasicComponent(
                     title = "安装未知应用",
-                    summary = if (state.installPermission) "已允许" else "未允许，安装前需要授权",
+                    summary = if (state.installPermission) {
+                        "已允许 · 下载完成的安装包可以直接调起系统安装"
+                    } else {
+                        "未允许 · 安装前会跳到系统授权页，授权后回来即可继续"
+                    },
                     endActions = {
                         CatSecondaryButton(
                             text = if (state.installPermission) "刷新状态" else "去授权",
@@ -234,14 +331,14 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                     },
                 )
                 SettingsDivider()
-                BasicComponent(
-                    title = "应用签名 SHA-256",
-                    summary = state.appSignature ?: "读取失败",
+                PermissionStatusRow(
+                    title = "读取已安装应用",
+                    summary = "用于识别已安装版本、判断是否可覆盖升级，以及导入列表",
                 )
                 SettingsDivider()
-                BasicComponent(
-                    title = "签名一致才能覆盖升级",
-                    summary = "更换签名会导致所有已安装用户无法覆盖升级",
+                PermissionStatusRow(
+                    title = "网络访问",
+                    summary = "检查 Release、下载安装包；下载源走设置里的镜像顺序",
                 )
             }
         }
@@ -262,6 +359,11 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         )
                     },
                 )
+                SettingsDivider()
+                BasicComponent(
+                    title = "应用签名 SHA-256",
+                    summary = state.appSignature ?: "读取失败",
+                )
             }
         }
 
@@ -272,6 +374,7 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                     title = "Cat Store ${BuildConfig.VERSION_NAME}",
                     summary = "版本检查与开源许可",
                     onClick = viewModel::openAbout,
+                    startAction = { CatStoreIcon(size = 36.dp) },
                     endActions = {
                         Icon(
                             imageVector = Icons.Rounded.ChevronRight,
@@ -283,6 +386,60 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                 )
             }
         }
+    }
+
+    CatCenterMenu(
+        visible = themeMenu,
+        onDismissRequest = { themeMenu = false },
+        title = "主题",
+        subtitle = "定时模式按下面设置的起止时间自动切换",
+    ) {
+        ThemeMode.entries.forEach { mode ->
+            CatMenuItem(
+                text = themeModeLabel(mode),
+                onClick = {
+                    themeMenu = false
+                    viewModel.setThemeMode(mode)
+                },
+                trailing = if (mode == settings.themeMode) {
+                    { CatMenuPill(text = "当前", color = MaterialTheme.colorScheme.secondary) }
+                } else {
+                    null
+                },
+            )
+        }
+    }
+
+    CatCenterMenu(
+        visible = darkStyleMenu,
+        onDismissRequest = { darkStyleMenu = false },
+        title = "深色风格",
+        subtitle = "只在深色下生效，切换时背景会平滑过渡",
+    ) {
+        CatMenuItem(
+            text = "普通黑",
+            onClick = {
+                darkStyleMenu = false
+                viewModel.setDarkStyle(DarkStyle.NORMAL)
+            },
+            trailing = if (settings.darkStyle == DarkStyle.NORMAL) {
+                { CatMenuPill(text = "当前", color = MaterialTheme.colorScheme.secondary) }
+            } else {
+                null
+            },
+        )
+        CatMenuItem(
+            text = "纯黑（OLED）",
+            onClick = {
+                darkStyleMenu = false
+                viewModel.setDarkStyle(DarkStyle.PURE_BLACK)
+            },
+            trailing = if (settings.darkStyle == DarkStyle.PURE_BLACK) {
+                { CatMenuPill(text = "当前", color = MaterialTheme.colorScheme.secondary) }
+            } else {
+                null
+            },
+        )
     }
 
     if (addDialog || editing != null) {
@@ -359,6 +516,37 @@ private fun SettingsSwitchRow(
             )
         },
     )
+}
+
+/** 一行「权限 + 当前状态」：普通权限没有授权入口，用状态标签说明就够。 */
+@Composable
+private fun PermissionStatusRow(title: String, summary: String) {
+    BasicComponent(
+        title = title,
+        summary = summary,
+        endActions = {
+            StatusPill(
+                text = "已允许",
+                container = MaterialTheme.colorScheme.secondaryContainer,
+                content = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        },
+    )
+}
+
+private fun themeModeLabel(mode: ThemeMode): String = when (mode) {
+    ThemeMode.SYSTEM -> "跟随系统"
+    ThemeMode.LIGHT -> "浅色"
+    ThemeMode.DARK -> "深色"
+    ThemeMode.SCHEDULED -> "定时"
+}
+
+private fun themeSummary(settings: AppSettings): String = when (settings.themeMode) {
+    ThemeMode.SYSTEM -> "跟随系统的深色开关；系统切深色时这里也一起变"
+    ThemeMode.LIGHT -> "始终浅色，不受系统设置影响"
+    ThemeMode.DARK -> "始终深色，不受系统设置影响"
+    ThemeMode.SCHEDULED -> "每天 ${formatMinuteOfDay(settings.darkStartMinute)} 到 " +
+        "${formatMinuteOfDay(settings.darkEndMinute)} 自动深色，其余时间浅色"
 }
 
 /**

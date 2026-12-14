@@ -1,8 +1,10 @@
 package com.blackv5.catstore.data
 
 import com.blackv5.catstore.domain.AppSettings
+import com.blackv5.catstore.domain.DarkStyle
 import com.blackv5.catstore.domain.DefaultMirrors
 import com.blackv5.catstore.domain.MirrorSetting
+import com.blackv5.catstore.domain.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +25,18 @@ class SettingsStore(
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
     val current: AppSettings get() = _settings.value
+
+    /**
+     * 首帧同步读一次已落盘的设置。
+     *
+     * 主题是「第一帧就要对」的东西：等 [load] 的协程跑完再套深色，用户会先看到一帧浅色再跳黑。
+     * 只读、不写盘、不做镜像规范化 —— 那一步留给 [load]，这里只关心启动时就能决定的外观字段。
+     */
+    fun peekSync(): AppSettings {
+        val text = runCatching { if (file.exists()) file.readText() else null }.getOrNull()
+            ?: return AppSettings()
+        return runCatching { json.decodeFromString<AppSettings>(text) }.getOrDefault(AppSettings())
+    }
 
     suspend fun load() = withContext(Dispatchers.IO) {
         mutex.withLock {
@@ -63,6 +77,20 @@ class SettingsStore(
 
     suspend fun setAutoCheckOnLaunch(enabled: Boolean) = update { it.copy(autoCheckOnLaunch = enabled) }
 
+    suspend fun setThemeMode(mode: ThemeMode) = update { it.copy(themeMode = mode) }
+
+    suspend fun setDarkStyle(style: DarkStyle) = update { it.copy(darkStyle = style) }
+
+    /** 起止时间用「当天第几分钟」保存，跨零点（22:00 → 07:00）本来就是一个更大的 start。 */
+    suspend fun setNightWindow(startMinute: Int, endMinute: Int) = update {
+        it.copy(
+            darkStartMinute = startMinute.coerceIn(0, MINUTES_PER_DAY - 1),
+            darkEndMinute = endMinute.coerceIn(0, MINUTES_PER_DAY - 1),
+        )
+    }
+
+    suspend fun setFloatingBottomBar(enabled: Boolean) = update { it.copy(floatingBottomBar = enabled) }
+
     suspend fun setMirrorEnabled(id: String, enabled: Boolean) = update { current ->
         current.copy(mirrors = current.mirrors.map { if (it.id == id) it.copy(enabled = enabled) else it })
     }
@@ -101,5 +129,9 @@ class SettingsStore(
                 AtomicFiles.write(file, json.encodeToString(AppSettings.serializer(), next))
             }
         }
+    }
+
+    private companion object {
+        const val MINUTES_PER_DAY = 24 * 60
     }
 }

@@ -1,6 +1,6 @@
 package com.blackv5.catstore.ui
 
-import android.content.res.Configuration
+import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -21,16 +21,19 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.blackv5.catstore.domain.DarkStyle
 import com.blackv5.catstore.ui.components.AppPickerDialog
 import com.blackv5.catstore.ui.components.AssetPickerDialog
 import com.blackv5.catstore.ui.components.LinkRepoDialog
@@ -44,21 +47,22 @@ import com.blackv5.catstore.ui.screens.DiscoverScreen
 import com.blackv5.catstore.ui.screens.ImportScreen
 import com.blackv5.catstore.ui.screens.LibraryScreen
 import com.blackv5.catstore.ui.screens.SettingsScreen
-import com.blackv5.catstore.ui.theme.catMiuixColorsFor
+import com.blackv5.catstore.ui.theme.CatStoreTheme
+import com.blackv5.catstore.ui.theme.rememberDarkTheme
+import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
+import top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarItem
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun CatStoreRoot(viewModel: StoreViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val hazeState = rememberCatHazeState()
-    val darkTheme = LocalConfiguration.current.uiMode and
-        Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-    // 配色对象必须在 recomposition 之间是同一个实例：每帧新建 Colors 会让整棵 Miuix 子树
-    // （含底部导航）重建，模糊层跟着重录，观感上就是闪烁。
-    val miuixColors = remember(darkTheme) { catMiuixColorsFor(darkTheme) }
+
+    // 主题跟设置走：跟随系统 / 强制浅色 / 强制深色 / 定时深色。纯黑只在深色下才有意义。
+    val darkTheme = rememberDarkTheme(state.settings)
+    val pureBlack = darkTheme && state.settings.darkStyle == DarkStyle.PURE_BLACK
     val navigationBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     LaunchedEffect(state.message?.id) {
@@ -71,10 +75,23 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
         viewModel.onResume()
     }
 
-    // Miuix 的控件（开关、列表行、分组卡片、底部导航）靠 MiuixTheme 取色，
-    // 这里用 Cat 的配色初始化，和 Material3 那套保持一致。
-    CompositionLocalProvider(LocalCatHaze provides hazeState) {
-        MiuixTheme(colors = miuixColors) {
+    CatStoreTheme(darkTheme = darkTheme, pureBlack = pureBlack) {
+        // 状态栏 / 导航栏图标颜色跟着主题走：enableEdgeToEdge() 只按系统设置决定一次，
+        // 应用内手动切深色后必须自己改，否则深色背景上还是深色图标，等于没有图标。
+        val view = LocalView.current
+        val window = (view.context as? Activity)?.window
+        SideEffect {
+            if (window != null) {
+                WindowCompat.getInsetsController(window, view).apply {
+                    isAppearanceLightStatusBars = !darkTheme
+                    isAppearanceLightNavigationBars = !darkTheme
+                }
+            }
+        }
+
+        // Miuix 的控件（开关、列表行、分组卡片、底部导航）靠 MiuixTheme 取色，
+        // CatStoreTheme 里已经用插值后的配色套好了。
+        CompositionLocalProvider(LocalCatHaze provides hazeState) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -130,6 +147,7 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
                     CatBottomBar(
                         selected = state.tab,
                         onSelect = viewModel::selectTab,
+                        floating = state.settings.floatingBottomBar,
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
@@ -143,18 +161,53 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
 }
 
 /**
- * 悬浮底栏：顶部圆角，一直铺到屏幕最下沿（手势条下面），由 Miuix [NavigationBar] 自己
- * 让出导航栏高度，所以图标不会被小横条压住，底盘又能盖住整条底部。
+ * 底部导航，两种形态：
  *
- * 这里不用 Haze 模糊：底栏始终压在滚动列表上方，模糊层会随内容每帧重录，滑动时表现为
- * 多次闪烁；换成静止的半透明材质后完全稳定，观感仍是磨砂。真正的模糊留给顶栏。
+ * - 贴底（默认）：顶部圆角、一直铺到屏幕最下沿，由 Miuix [NavigationBar] 自己让出导航栏高度；
+ * - 悬浮（设置里可切）：[FloatingNavigationBar] 是一颗独立圆角胶囊，左右留白 + 阴影，
+ *   不再跟屏幕边缘连成一片 —— 观感更轻，也不会在列表底部形成一整块深色压条。
+ *
+ * 贴底形态不用 Haze 模糊：底栏始终压在滚动列表上方，模糊层会随内容每帧重录，滑动时表现为
+ * 多次闪烁；换成静止的半透明材质后完全稳定，观感仍是磨砂。
  */
 @Composable
 private fun CatBottomBar(
     selected: MainTab,
     onSelect: (MainTab) -> Unit,
+    floating: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    if (floating) {
+        FloatingNavigationBar(
+            modifier = modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surface,
+            cornerRadius = 30.dp,
+            horizontalOutSidePadding = 20.dp,
+            shadowElevation = 10.dp,
+            showDivider = false,
+        ) {
+            FloatingNavigationBarItem(
+                selected = selected == MainTab.Library,
+                onClick = { onSelect(MainTab.Library) },
+                icon = Icons.Rounded.Apps,
+                label = "应用库",
+            )
+            FloatingNavigationBarItem(
+                selected = selected == MainTab.Discover,
+                onClick = { onSelect(MainTab.Discover) },
+                icon = Icons.Rounded.Explore,
+                label = "发现",
+            )
+            FloatingNavigationBarItem(
+                selected = selected == MainTab.Settings,
+                onClick = { onSelect(MainTab.Settings) },
+                icon = Icons.Rounded.Settings,
+                label = "设置",
+            )
+        }
+        return
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()

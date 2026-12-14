@@ -46,15 +46,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.blackv5.catstore.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -170,6 +173,48 @@ fun CatAvatar(
         }
     }
 }
+
+/**
+ * Cat Store 自己的图标：珊瑚底 + 白猫剪影，和桌面启动图标同一份矢量。
+ *
+ * 关于页以前用 [CatAvatar]（首字母 + 渐变色块）占位，跟桌面上的猫头完全不是一个东西，
+ * 看起来像两个应用。这里直接用启动图标的前景矢量，改图标时也只改一处。
+ *
+ * 前景矢量是 108×108 的自适应图层，系统会裁到中间约 72×72 的安全区再显示，所以这里
+ * 按同样比例放大一点，视觉大小才和桌面图标一致（不放大就会明显偏小、留一圈空白）。
+ */
+@Composable
+fun CatStoreIcon(
+    modifier: Modifier = Modifier,
+    size: Dp = 52.dp,
+) {
+    val shape = RoundedCornerShape(size * 0.3f)
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(shape)
+            .background(CatIconBackground),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painter = painterResource(R.drawable.ic_launcher_foreground),
+            contentDescription = "Cat Store",
+            contentScale = ContentScale.FillBounds,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = CatIconSafeZoneScale
+                    scaleY = CatIconSafeZoneScale
+                },
+        )
+    }
+}
+
+/** 108 / 72 ≈ 1.5，取 1.35 保留一点边距，避免圆角把耳朵切掉。 */
+private const val CatIconSafeZoneScale = 1.35f
+
+/** 与 `values/colors.xml` 的 `cat_icon_bg` 一致；自适应图标不能直接当图片读，只能照着画。 */
+private val CatIconBackground = Color(0xFFE8724C)
 
 /**
  * 已安装应用的图标。导入列表里用它区分「这是哪个应用」，读不到的图标回退成首字母方块。

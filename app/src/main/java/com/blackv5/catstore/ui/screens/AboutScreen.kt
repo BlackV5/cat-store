@@ -30,12 +30,12 @@ import com.blackv5.catstore.BuildConfig
 import com.blackv5.catstore.CatStoreInfo
 import com.blackv5.catstore.ui.StoreUiState
 import com.blackv5.catstore.ui.StoreViewModel
-import com.blackv5.catstore.ui.components.CatAvatar
 import com.blackv5.catstore.ui.components.CatCard
 import com.blackv5.catstore.ui.components.CatGlassScreen
 import com.blackv5.catstore.ui.components.CatOverlayHeader
 import com.blackv5.catstore.ui.components.CatPrimaryButton
 import com.blackv5.catstore.ui.components.CatSecondaryButton
+import com.blackv5.catstore.ui.components.CatStoreIcon
 import com.blackv5.catstore.ui.components.StatusPill
 import com.blackv5.catstore.ui.components.formatDate
 
@@ -87,7 +87,7 @@ fun AboutScreen(state: StoreUiState, viewModel: StoreViewModel) {
             CatCard {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        CatAvatar(url = null, name = "Cat Store", size = 56.dp)
+                        CatStoreIcon(size = 56.dp)
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(

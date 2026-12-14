@@ -253,6 +253,26 @@ data class MirrorSetting(
 )
 
 @Serializable
+enum class ThemeMode {
+    /** 跟随系统的深色开关。 */
+    SYSTEM,
+    /** 始终浅色。 */
+    LIGHT,
+    /** 始终深色。 */
+    DARK,
+    /** 按用户设定的时间段深色，其余时间浅色。 */
+    SCHEDULED,
+}
+
+@Serializable
+enum class DarkStyle {
+    /** 普通深色：深灰底，层级之间留一点亮度差。 */
+    NORMAL,
+    /** 纯黑：背景 #000000，OLED 省电且对比更强。 */
+    PURE_BLACK,
+}
+
+@Serializable
 data class AppSettings(
     val includePrerelease: Boolean = false,
     val autoCheckOnLaunch: Boolean = true,
@@ -264,6 +284,12 @@ data class AppSettings(
      */
     val mirrors: List<MirrorSetting> = emptyList(),
     val knownMirrorIds: List<String> = emptyList(),
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val darkStyle: DarkStyle = DarkStyle.NORMAL,
+    /** 定时深色的起止时刻，单位是「当天第几分钟」（22*60 = 22:00）。支持跨零点。 */
+    val darkStartMinute: Int = 22 * 60,
+    val darkEndMinute: Int = 7 * 60,
+    val floatingBottomBar: Boolean = false,
 )
 
 data class MirrorCandidate(
