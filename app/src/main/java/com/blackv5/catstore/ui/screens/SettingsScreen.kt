@@ -150,6 +150,7 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                             } else {
                                 MaterialTheme.colorScheme.secondary
                             },
+                            expandable = true,
                         )
                     },
                 )
@@ -162,7 +163,10 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                             pickTime(settings.darkStartMinute) { viewModel.setNightStart(it) }
                         },
                         endActions = {
-                            CatMenuPill(text = formatMinuteOfDay(settings.darkStartMinute))
+                            CatMenuPill(
+                                text = formatMinuteOfDay(settings.darkStartMinute),
+                                expandable = true,
+                            )
                         },
                     )
                     SettingsDivider()
@@ -173,7 +177,10 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                             pickTime(settings.darkEndMinute) { viewModel.setNightEnd(it) }
                         },
                         endActions = {
-                            CatMenuPill(text = formatMinuteOfDay(settings.darkEndMinute))
+                            CatMenuPill(
+                                text = formatMinuteOfDay(settings.darkEndMinute),
+                                expandable = true,
+                            )
                         },
                     )
                 }
@@ -194,6 +201,7 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
+                            expandable = true,
                         )
                     },
                 )
@@ -306,40 +314,23 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
             )
         }
 
-        item { SettingsSectionTitle("权限状态") }
+        item { SettingsSectionTitle("权限") }
         item {
+            // 只留标题与状态：说明文字搬去故障诊断，权限行本身一眼能读完。
             SettingsCard {
-                BasicComponent(
-                    title = "安装未知应用",
-                    summary = if (state.installPermission) {
-                        "已允许 · 下载完成的安装包可以直接调起系统安装"
+                PermissionRow(
+                    title = "安装应用",
+                    granted = state.installPermission,
+                    onClick = if (state.installPermission) {
+                        viewModel::onResume
                     } else {
-                        "未允许 · 安装前会跳到系统授权页，授权后回来即可继续"
-                    },
-                    endActions = {
-                        CatSecondaryButton(
-                            text = if (state.installPermission) "刷新状态" else "去授权",
-                            onClick = {
-                                if (state.installPermission) {
-                                    viewModel.onResume()
-                                } else {
-                                    viewModel.openInstallPermissionSettings()
-                                }
-                            },
-                            compact = true,
-                        )
+                        { viewModel.openInstallPermissionSettings() }
                     },
                 )
                 SettingsDivider()
-                PermissionStatusRow(
-                    title = "读取已安装应用",
-                    summary = "用于识别已安装版本、判断是否可覆盖升级，以及导入列表",
-                )
+                PermissionRow(title = "读取应用", granted = true)
                 SettingsDivider()
-                PermissionStatusRow(
-                    title = "网络访问",
-                    summary = "检查 Release、下载安装包；下载源走设置里的镜像顺序",
-                )
+                PermissionRow(title = "网络访问", granted = true)
             }
         }
 
@@ -520,16 +511,42 @@ private fun SettingsSwitchRow(
 
 /** 一行「权限 + 当前状态」：普通权限没有授权入口，用状态标签说明就够。 */
 @Composable
-private fun PermissionStatusRow(title: String, summary: String) {
+private fun PermissionRow(
+    title: String,
+    granted: Boolean,
+    onClick: (() -> Unit)? = null,
+) {
     BasicComponent(
         title = title,
-        summary = summary,
+        summary = null,
+        onClick = onClick,
         endActions = {
-            StatusPill(
-                text = "已允许",
-                container = MaterialTheme.colorScheme.secondaryContainer,
-                content = MaterialTheme.colorScheme.onSecondaryContainer,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                StatusPill(
+                    text = if (granted) "已允许" else "未授权",
+                    container = if (granted) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.errorContainer
+                    },
+                    content = if (granted) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    },
+                )
+                if (onClick != null) {
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
         },
     )
 }

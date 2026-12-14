@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -222,14 +224,24 @@ fun CatCenterMenu(
     }
 }
 
-/** 菜单里的状态标签（例如「API 已开」）。 */
+/**
+ * 菜单里的状态标签（例如「API 已开」）。
+ *
+ * [expandable] 给「当前值」型的触发器用（主题、时间、镜像数这些）：带一枚向下的箭头，
+ * 否则一排灰底小字看起来只是状态，根本看不出点下去会弹出菜单。
+ */
 @Composable
-fun CatMenuPill(text: String, color: Color = MaterialTheme.colorScheme.secondary) {
-    Box(
+fun CatMenuPill(
+    text: String,
+    color: Color = MaterialTheme.colorScheme.secondary,
+    expandable: Boolean = false,
+) {
+    Row(
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
             .background(color.copy(alpha = 0.14f))
-            .padding(horizontal = 7.dp, vertical = 2.dp),
+            .padding(start = 7.dp, top = 2.dp, end = if (expandable) 4.dp else 7.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = text,
@@ -237,5 +249,15 @@ fun CatMenuPill(text: String, color: Color = MaterialTheme.colorScheme.secondary
             color = color,
             maxLines = 1,
         )
+        if (expandable) {
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = null,
+                tint = color.copy(alpha = 0.9f),
+                modifier = Modifier
+                    .padding(start = 1.dp)
+                    .size(15.dp),
+            )
+        }
     }
 }

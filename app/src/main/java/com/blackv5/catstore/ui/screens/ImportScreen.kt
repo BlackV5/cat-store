@@ -614,6 +614,7 @@ private fun MatchRow(
                     onClick = { menuOpen = true },
                     icon = Icons.Rounded.Link,
                     compact = true,
+                    dropdown = true,
                 )
                 CatDropdownMenu(
                     expanded = menuOpen,

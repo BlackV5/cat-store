@@ -2,6 +2,7 @@ package com.blackv5.catstore.ui
 
 import android.app.Activity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -26,6 +27,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -49,8 +52,6 @@ import com.blackv5.catstore.ui.screens.LibraryScreen
 import com.blackv5.catstore.ui.screens.SettingsScreen
 import com.blackv5.catstore.ui.theme.CatStoreTheme
 import com.blackv5.catstore.ui.theme.rememberDarkTheme
-import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
-import top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarItem
 
@@ -164,8 +165,12 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
  * 底部导航，两种形态：
  *
  * - 贴底（默认）：顶部圆角、一直铺到屏幕最下沿，由 Miuix [NavigationBar] 自己让出导航栏高度；
- * - 悬浮（设置里可切）：[FloatingNavigationBar] 是一颗独立圆角胶囊，左右留白 + 阴影，
- *   不再跟屏幕边缘连成一片 —— 观感更轻，也不会在列表底部形成一整块深色压条。
+ * - 悬浮（设置里可切）：独立圆角胶囊，左右留白 + 阴影，浮在手势条上方。
+ *
+ * 悬浮形态自己用 [NavigationBar] 拼外壳，不用 Miuix 的 FloatingNavigationBar：那个组件不接受
+ * 底部定位，放进 `Box` 里会被摆到屏幕顶部而且点不动。外壳自己做（留白 + 圆角 + 阴影），
+ * 同时把 [NavigationBar] 的 `defaultWindowInsetsPadding` 关掉，改由外壳统一让出手势条高度，
+ * 否则胶囊底部会多出一截空白。
  *
  * 贴底形态不用 Haze 模糊：底栏始终压在滚动列表上方，模糊层会随内容每帧重录，滑动时表现为
  * 多次闪烁；换成静止的半透明材质后完全稳定，观感仍是磨砂。
@@ -178,32 +183,46 @@ private fun CatBottomBar(
     modifier: Modifier = Modifier,
 ) {
     if (floating) {
-        FloatingNavigationBar(
-            modifier = modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surface,
-            cornerRadius = 30.dp,
-            horizontalOutSidePadding = 20.dp,
-            shadowElevation = 10.dp,
-            showDivider = false,
+        val gestureBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .padding(bottom = gestureBar + 10.dp),
         ) {
-            FloatingNavigationBarItem(
-                selected = selected == MainTab.Library,
-                onClick = { onSelect(MainTab.Library) },
-                icon = Icons.Rounded.Apps,
-                label = "应用库",
-            )
-            FloatingNavigationBarItem(
-                selected = selected == MainTab.Discover,
-                onClick = { onSelect(MainTab.Discover) },
-                icon = Icons.Rounded.Explore,
-                label = "发现",
-            )
-            FloatingNavigationBarItem(
-                selected = selected == MainTab.Settings,
-                onClick = { onSelect(MainTab.Settings) },
-                icon = Icons.Rounded.Settings,
-                label = "设置",
-            )
+            NavigationBar(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .shadow(elevation = 12.dp, shape = RoundedCornerShape(28.dp), clip = false)
+                    .clip(RoundedCornerShape(28.dp))
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(28.dp),
+                    ),
+                color = MaterialTheme.colorScheme.surface,
+                showDivider = false,
+                defaultWindowInsetsPadding = false,
+            ) {
+                NavigationBarItem(
+                    selected = selected == MainTab.Library,
+                    onClick = { onSelect(MainTab.Library) },
+                    icon = Icons.Rounded.Apps,
+                    label = "应用库",
+                )
+                NavigationBarItem(
+                    selected = selected == MainTab.Discover,
+                    onClick = { onSelect(MainTab.Discover) },
+                    icon = Icons.Rounded.Explore,
+                    label = "发现",
+                )
+                NavigationBarItem(
+                    selected = selected == MainTab.Settings,
+                    onClick = { onSelect(MainTab.Settings) },
+                    icon = Icons.Rounded.Settings,
+                    label = "设置",
+                )
+            }
         }
         return
     }

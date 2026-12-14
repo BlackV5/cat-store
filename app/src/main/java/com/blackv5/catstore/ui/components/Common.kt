@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AlertDialog
@@ -500,6 +501,7 @@ fun CatSecondaryButton(
     icon: ImageVector? = null,
     enabled: Boolean = true,
     compact: Boolean = false,
+    dropdown: Boolean = false,
 ) {
     OutlinedButton(
         onClick = onClick,
@@ -508,7 +510,7 @@ fun CatSecondaryButton(
         shape = MaterialTheme.shapes.small,
         contentPadding = PaddingValues(horizontal = if (compact) 12.dp else 16.dp),
     ) {
-        CatButtonLabel(text = text, icon = icon, loading = false)
+        CatButtonLabel(text = text, icon = icon, loading = false, dropdown = dropdown)
     }
 }
 
@@ -579,7 +581,12 @@ fun CatPrimaryIconButton(
 }
 
 @Composable
-private fun CatButtonLabel(text: String, icon: ImageVector?, loading: Boolean) {
+private fun CatButtonLabel(
+    text: String,
+    icon: ImageVector?,
+    loading: Boolean,
+    dropdown: Boolean = false,
+) {
     if (loading) {
         CircularProgressIndicator(
             modifier = Modifier.size(14.dp),
@@ -600,6 +607,16 @@ private fun CatButtonLabel(text: String, icon: ImageVector?, loading: Boolean) {
         overflow = TextOverflow.Ellipsis,
         modifier = if (loading || icon != null) Modifier.padding(start = 6.dp) else Modifier,
     )
+    if (dropdown) {
+        // 点开是菜单的按钮：末尾一枚向下箭头，否则它的样子和「执行动作」的按钮完全一样。
+        androidx.compose.material3.Icon(
+            imageVector = Icons.Rounded.KeyboardArrowDown,
+            contentDescription = null,
+            modifier = Modifier
+                .padding(start = 2.dp)
+                .size(16.dp),
+        )
+    }
 }
 
 enum class CatBannerTone { Info, Warning, Error }

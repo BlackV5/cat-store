@@ -1576,6 +1576,8 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
 
         val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             var payload: File? = plan.payload
+            // 安装被系统确认后记下包名，等界面收尾完立刻复查这一个应用。
+            var installedPackage: String? = null
             try {
                 setDownload(plan.key, initial)
                 if (payload == null) {
@@ -1690,6 +1692,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                     )
                     graph.library.upsert(updated)
                     if (confirmed) {
+                        installedPackage = archive.packageName
                         setDownload(plan.key, DownloadView.Done(plan.asset.name))
                         val version = updated.installedVersionName?.takeIf { it.isNotBlank() }
                         postMessage(
@@ -1708,6 +1711,9 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                 }
                 delay(2200)
                 clearDownload(plan.key)
+                // 装完立刻复查这一个应用：不复查的话库里还挂着「可更新」，用户得自己再点一次
+                // 才会变「已是最新」。这里静默跑，结论已经由「已安装 x」提示过了，不重复弹。
+                installedPackage?.let { refreshAfterInstall(it) }
             } catch (e: CancellationException) {
                 clearDownload(plan.key)
                 throw e
@@ -1722,6 +1728,30 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         }
         installJobs[plan.key] = job
         job.start()
+    }
+
+    /**
+     * 安装确认后立刻复查这一个应用。
+     *
+     * 复用 [checkOne]：它先读系统里的实际版本，再拉一次 Release 判定并写回库，
+     * 装完不久「可更新」就会落成「已是最新」，不用用户再手动点一次。
+     * 单独开协程：复查要联网，不能卡住这个应用后续的更新/重装操作。
+     */
+    private fun refreshAfterInstall(packageName: String) {
+        viewModelScope.launch {
+            val app = graph.library.apps.value.firstOrNull { it.packageName == packageName } ?: return@launch
+            if (!app.hasRepo) return@launch
+            // 整库检查正在跑时会覆盖同一批记录，别再叠一个并发请求。
+            if (checkJob?.isActive == true) return@launch
+            Diagnostics.info("INSTALL", "安装完成，复查这一个应用 · ${app.displayName}")
+            runCatching { checkOne(app) }.onFailure { t ->
+                Diagnostics.warn(
+                    "INSTALL",
+                    "安装后复查失败 · ${app.displayName}",
+                    t.message ?: t.javaClass.simpleName,
+                )
+            }
+        }
     }
 
     /** 等到系统报出至少 [expectedVersionCode] 再认定安装完成，避免把慢提交误读成旧版本。 */
