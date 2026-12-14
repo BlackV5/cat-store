@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -48,6 +49,20 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
     val state: StateFlow<StoreUiState> = _state.asStateFlow()
 
     private val installJobs = mutableMapOf<String, Job>()
+
+    /**
+     * 安装阶段串行：下载可以并行，但「提交系统安装会话 + 等用户确认」必须一个一个来。
+     * 同时提交两个会话时，系统的确认流程只认一个，另一个会直接以「安装已取消」失败——
+     * 这就是同时更新多个应用时报错的主要来源。
+     */
+    private val installGate = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * 下载成功但安装失败的方案。保留下来是为了「重试」能直接用本地包，
+     * 不再走一次 Release 请求（断网时也能装）。
+     */
+    private val cachedPlans = mutableMapOf<String, InstallPlan>()
+
     private var searchJob: Job? = null
     private var checkJob: Job? = null
     private var matchJob: Job? = null
@@ -269,6 +284,39 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 
+    /**
+     * 只检查一个应用。
+     *
+     * 整库检查会把一个应用的结果稀释在「x/y」的进度里，用户从卡片菜单直接点这一个时，
+     * 要的是明确结论（有没有新版本 / 为什么失败），所以这里单独给一条提示。
+     */
+    fun checkAppUpdate(app: TrackedApp) {
+        if (!app.hasRepo) {
+            postMessage("请先关联仓库，再检查更新")
+            return
+        }
+        if (checkJob?.isActive == true) {
+            postMessage("正在检查更新，请稍候")
+            return
+        }
+        checkJob = viewModelScope.launch {
+            _state.update { it.copy(checking = true, checkProgress = "1/1") }
+            try {
+                checkOne(app)
+            } finally {
+                _state.update { it.copy(checking = false, checkProgress = "") }
+            }
+            val refreshed = graph.library.apps.value.firstOrNull { it.packageName == app.packageName }
+            val text = when {
+                refreshed == null -> "已检查 ${app.displayName}"
+                refreshed.lastError != null -> "${app.displayName} 检查失败：${refreshed.lastError}"
+                refreshed.updateAvailable -> "${app.displayName} 有新版本 ${refreshed.latestVersion.orEmpty()}".trim()
+                else -> "${app.displayName} 已是最新版本"
+            }
+            postMessage(text)
+        }
+    }
+
     fun updateApp(app: TrackedApp) {
         if (!app.hasRepo) {
             openLink(app.packageName)
@@ -378,7 +426,12 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                postMessage(userMessage(t))
+                // 网络不通时如果本地还有下好的包，直接告诉用户可以从本地装，不用再等网络。
+                val text = userMessage(t)
+                val local = withContext(Dispatchers.IO) { graph.downloader.cachedFor(app.owner, app.repo) }
+                postMessage(
+                    if (local.isNotEmpty()) "$text；本地已有安装包，可从菜单选择「从本地安装」" else text,
+                )
             }
         }
     }
@@ -610,8 +663,100 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     fun cancelDownload(key: String) {
+        cachedPlans.remove(key)
         installJobs.remove(key)?.cancel()
         clearDownload(key)
+    }
+
+    /**
+     * 用本地已经下好的安装包直接安装，全程不请求网络。
+     *
+     * 场景：下载完成后安装被系统拦下（未知来源权限）、确认框被打断、或者 App 被杀掉后重新打开。
+     * 这些时候文件已经躺在缓存里，再走一次 Release 请求既慢又有可能因为断网直接失败。
+     */
+    fun installLocal(app: TrackedApp) {
+        if (!app.hasRepo) {
+            postMessage("请先关联仓库，再安装本地包")
+            return
+        }
+        if (installJobs.containsKey(app.packageName)) {
+            postMessage("该应用正在处理中")
+            return
+        }
+        viewModelScope.launch {
+            val payloads = withContext(Dispatchers.IO) { graph.downloader.cachedFor(app.owner, app.repo) }
+            if (payloads.isEmpty()) {
+                postMessage("本地没有 ${app.displayName} 的安装包，请先下载")
+                return@launch
+            }
+            // 同一仓库可能发过多个包，逐个读包名，只装这一个应用对应的文件。
+            val found = withContext(Dispatchers.IO) {
+                payloads.firstNotNullOfOrNull { file ->
+                    val info = graph.inspector.inspect(file)
+                    when {
+                        info == null -> {
+                            runCatching { file.delete() }
+                            null
+                        }
+                        info.packageName == app.packageName -> file to info
+                        else -> null
+                    }
+                }
+            }
+            if (found == null) {
+                postMessage("本地缓存里没有 ${app.displayName} 的安装包，请先下载")
+                return@launch
+            }
+            val (payload, archive) = found
+            Diagnostics.info(
+                "INSTALL",
+                "从本地缓存安装 · ${app.displayName} · ${archive.versionName ?: archive.versionCode}",
+                "文件 ${payload.name}",
+            )
+            postMessage("正在使用本地安装包，不联网")
+            launchInstall(
+                InstallPlan(
+                    key = app.packageName,
+                    owner = app.owner,
+                    repo = app.repo,
+                    tag = app.latestTag ?: archive.versionName ?: "local",
+                    publishedAt = app.latestPublishedAt,
+                    asset = ReleaseAsset(
+                        id = 0L,
+                        name = app.latestAssetName?.takeIf { it.isNotBlank() } ?: payload.name,
+                        size = payload.length(),
+                        downloadUrl = "",
+                        digest = null,
+                    ),
+                    lock = false,
+                    existing = app,
+                    iconUrl = app.iconUrl,
+                    payload = payload,
+                ),
+            )
+        }
+    }
+
+    /**
+     * 重试上一次失败的下载/安装。
+     *
+     * 只把「安装包已经下好」的情况切到本地安装；下载本身失败时没有文件可复用，
+     * 仍然回到正常的更新流程（需要联网重新下载）。
+     */
+    fun retryDownload(key: String, app: TrackedApp?) {
+        val plan = cachedPlans[key]?.takeIf { it.payload?.isFile == true }
+        if (plan != null) {
+            cachedPlans.remove(key)
+            clearDownload(key)
+            Diagnostics.info("INSTALL", "重试安装 · 复用本地安装包 · ${plan.asset.name}")
+            launchInstall(plan)
+            return
+        }
+        if (app != null) {
+            updateApp(app)
+            return
+        }
+        postMessage("本地没有可用的安装包，请重新开始下载")
     }
 
     fun dismissDownload(key: String) {
@@ -1432,101 +1577,111 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                 }
 
                 setDownload(plan.key, DownloadView.Installing(plan.asset.name))
-                val payloadFile: File = payload ?: throw IllegalStateException("没有可安装的文件")
-                // 安装前的版本一律以文件内部的 versionName/versionCode 为准。
-                val archive = graph.inspector.inspect(payloadFile)
-                    ?: throw IllegalStateException("APK 无法解析，文件可能已损坏")
+                // 下载可以并行，安装会话必须串行提交：系统同一时间只保留一个待确认的安装流程，
+                // 同时提交时会有一个直接以「安装已取消」失败。排队在这里发生，界面各自显示「正在安装…」。
+                installGate.withLock {
+                    val payloadFile: File = payload ?: throw IllegalStateException("没有可安装的文件")
+                    // 安装前的版本一律以文件内部的 versionName/versionCode 为准。
+                    val archive = graph.inspector.inspect(payloadFile)
+                        ?: throw IllegalStateException("APK 无法解析，文件可能已损坏")
 
-                if (plan.existing != null && archive.packageName != plan.existing.packageName) {
-                    throw IllegalStateException(
-                        "文件包名为 ${archive.packageName}，与 ${plan.existing.packageName} 不一致",
-                    )
-                }
-
-                val installed = graph.inspector.installed(archive.packageName)
-                verifySignature(plan.existing, installed?.signatureSha256, archive.signatureSha256)
-                verifyVersion(installed?.versionCode, archive.versionCode)
-
-                if (!graph.installer.hasInstallPermission()) {
-                    graph.installer.openInstallPermissionSettings()
-                    throw IllegalStateException("请先允许 Cat Store 安装未知应用，然后重试")
-                }
-
-                when (val outcome = graph.installer.install(payloadFile, archive.packageName)) {
-                    is InstallOutcome.Failure -> throw IllegalStateException(outcome.message)
-                    InstallOutcome.Success -> Unit
-                }
-
-                val after = awaitInstalled(archive.packageName, archive.versionCode)
-                // 只有系统真的报出目标 versionCode 才算装上；否则保留旧记录，别把「已是最新」写死。
-                val confirmed = after != null && after.versionCode >= archive.versionCode
-                val pin = if (plan.lock) {
-                    VariantIdentity.fingerprint(
-                        asset = plan.asset,
-                        siblingAssetCount = plan.siblingCount,
-                        releaseTag = plan.tag,
-                        pickedIndex = plan.pickedIndex,
-                    ) ?: AssetIdentity.makePin(plan.asset, plan.tag)
-                } else {
-                    // 没要求锁定时沿用已有的 pin，但只在「新文件仍属于同一变体」时保留，
-                    // 否则留着指向别的文件的指纹会让后续更新一直是 STALE。
-                    plan.existing?.pin?.takeIf { existing ->
-                        existing.effectiveKey() == AssetIdentity.stableKey(plan.asset.name) ||
-                            VariantIdentity.resolvePreferredAsset(listOf(plan.asset), existing, plan.tag) != null
+                    if (plan.existing != null && archive.packageName != plan.existing.packageName) {
+                        throw IllegalStateException(
+                            "文件包名为 ${archive.packageName}，与 ${plan.existing.packageName} 不一致",
+                        )
                     }
-                }
-                val base = plan.existing ?: TrackedApp(
-                    packageName = archive.packageName,
-                    owner = plan.owner,
-                    repo = plan.repo,
-                    displayName = archive.label,
-                    iconUrl = plan.iconUrl,
-                )
-                val updated = base.copy(
-                    owner = plan.owner,
-                    repo = plan.repo,
-                    displayName = base.displayName.ifBlank { archive.label },
-                    iconUrl = base.iconUrl ?: plan.iconUrl,
-                    installedVersionName = if (confirmed) {
-                        after?.versionName ?: archive.versionName
+
+                    val installed = graph.inspector.installed(archive.packageName)
+                    verifySignature(plan.existing, installed?.signatureSha256, archive.signatureSha256)
+                    verifyVersion(installed?.versionCode, archive.versionCode)
+
+                    if (!graph.installer.hasInstallPermission()) {
+                        graph.installer.openInstallPermissionSettings()
+                        throw IllegalStateException("请先允许 Cat Store 安装未知应用，然后重试")
+                    }
+
+                    when (val outcome = graph.installer.install(payloadFile, archive.packageName)) {
+                        is InstallOutcome.Failure -> throw IllegalStateException(outcome.message)
+                        InstallOutcome.Success -> Unit
+                    }
+
+                    val after = awaitInstalled(archive.packageName, archive.versionCode)
+                    // 只有系统真的报出目标 versionCode 才算装上；否则保留旧记录，别把「已是最新」写死。
+                    val confirmed = after != null && after.versionCode >= archive.versionCode
+                    val pin = if (plan.lock) {
+                        VariantIdentity.fingerprint(
+                            asset = plan.asset,
+                            siblingAssetCount = plan.siblingCount,
+                            releaseTag = plan.tag,
+                            pickedIndex = plan.pickedIndex,
+                        ) ?: AssetIdentity.makePin(plan.asset, plan.tag)
                     } else {
-                        after?.versionName ?: base.installedVersionName
-                    },
-                    installedVersionCode = if (confirmed) {
-                        after?.versionCode ?: archive.versionCode
+                        // 没要求锁定时沿用已有的 pin，但只在「新文件仍属于同一变体」时保留，
+                        // 否则留着指向别的文件的指纹会让后续更新一直是 STALE。
+                        plan.existing?.pin?.takeIf { existing ->
+                            existing.effectiveKey() == AssetIdentity.stableKey(plan.asset.name) ||
+                                VariantIdentity.resolvePreferredAsset(listOf(plan.asset), existing, plan.tag) != null
+                        }
+                    }
+                    val base = plan.existing ?: TrackedApp(
+                        packageName = archive.packageName,
+                        owner = plan.owner,
+                        repo = plan.repo,
+                        displayName = archive.label,
+                        iconUrl = plan.iconUrl,
+                    )
+                    val updated = base.copy(
+                        owner = plan.owner,
+                        repo = plan.repo,
+                        displayName = base.displayName.ifBlank { archive.label },
+                        iconUrl = base.iconUrl ?: plan.iconUrl,
+                        installedVersionName = if (confirmed) {
+                            after?.versionName ?: archive.versionName
+                        } else {
+                            after?.versionName ?: base.installedVersionName
+                        },
+                        installedVersionCode = if (confirmed) {
+                            after?.versionCode ?: archive.versionCode
+                        } else {
+                            base.installedVersionCode
+                        },
+                        installedTag = if (confirmed) plan.tag else base.installedTag,
+                        installedPublishedAt = if (confirmed) plan.publishedAt else base.installedPublishedAt,
+                        installedDigest = if (confirmed) plan.asset.digest else base.installedDigest,
+                        signatureSha256 = archive.signatureSha256 ?: after?.signatureSha256
+                            ?: plan.existing?.signatureSha256,
+                        pin = pin,
+                        pinState = if (pin != null) PinState.MATCHED else PinState.NONE,
+                        latestTag = plan.tag,
+                        latestAssetName = plan.asset.name,
+                        latestPublishedAt = plan.publishedAt,
+                        latestVersionName = VersionMath.displayVersion(
+                            archive.versionName,
+                            plan.tag,
+                            plan.asset.name,
+                        ),
+                        updateAvailable = !confirmed,
+                        lastError = if (confirmed) null else "安装结果未确认，请重新检查更新",
+                        lastCheckedAt = System.currentTimeMillis(),
+                    )
+                    graph.library.upsert(updated)
+                    if (confirmed) {
+                        setDownload(plan.key, DownloadView.Done(plan.asset.name))
+                        val version = updated.installedVersionName?.takeIf { it.isNotBlank() }
+                        postMessage(
+                            if (version != null) {
+                                "已安装 ${updated.displayName} $version"
+                            } else {
+                                "已安装 ${updated.displayName}"
+                            },
+                        )
                     } else {
-                        base.installedVersionCode
-                    },
-                    installedTag = if (confirmed) plan.tag else base.installedTag,
-                    installedPublishedAt = if (confirmed) plan.publishedAt else base.installedPublishedAt,
-                    installedDigest = if (confirmed) plan.asset.digest else base.installedDigest,
-                    signatureSha256 = archive.signatureSha256 ?: after?.signatureSha256
-                        ?: plan.existing?.signatureSha256,
-                    pin = pin,
-                    pinState = if (pin != null) PinState.MATCHED else PinState.NONE,
-                    latestTag = plan.tag,
-                    latestAssetName = plan.asset.name,
-                    latestPublishedAt = plan.publishedAt,
-                    latestVersionName = VersionMath.displayVersion(
-                        archive.versionName,
-                        plan.tag,
-                        plan.asset.name,
-                    ),
-                    updateAvailable = !confirmed,
-                    lastError = if (confirmed) null else "安装结果未确认，请重新检查更新",
-                    lastCheckedAt = System.currentTimeMillis(),
-                )
-                graph.library.upsert(updated)
-                if (confirmed) {
-                    setDownload(plan.key, DownloadView.Done(plan.asset.name))
-                    val version = updated.installedVersionName?.takeIf { it.isNotBlank() }
-                    postMessage(if (version != null) "已安装 ${updated.displayName} $version" else "已安装 ${updated.displayName}")
-                } else {
-                    clearDownload(plan.key)
-                    postMessage("安装已提交，但系统还未确认新版本，请稍后重新检查更新")
+                        clearDownload(plan.key)
+                        postMessage("安装已提交，但系统还未确认新版本，请稍后重新检查更新")
+                    }
+                    // 安装包留在缓存里：同一版本要重装、或卸载后再装，都不用重新下载。
+                    payload = null
                 }
-                // 安装包留在缓存里：同一版本要重装、或卸载后再装，都不用重新下载。
-                payload = null
                 delay(2200)
                 clearDownload(plan.key)
             } catch (e: CancellationException) {
@@ -1534,6 +1689,8 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                 throw e
             } catch (t: Throwable) {
                 // 已经下载好的包保留，重试时直接复用；只有下载中途的临时文件会被丢弃。
+                val keep = payload?.takeIf { it.isFile }
+                if (keep != null) cachedPlans[plan.key] = plan.copy(payload = keep) else cachedPlans.remove(plan.key)
                 setDownload(plan.key, DownloadView.Failed(plan.asset.name, userMessage(t)))
             } finally {
                 installJobs.remove(plan.key)

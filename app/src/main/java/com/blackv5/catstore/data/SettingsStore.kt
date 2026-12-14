@@ -31,17 +31,32 @@ class SettingsStore(
             } else {
                 null
             }
-            val normalized = (loaded ?: AppSettings()).let { settings ->
-                // Presets are owned by the app: drop retired ones, keep the user's enable state for
-                // the ones that survived, and append everything the user added by hand.
-                val kept = settings.mirrors.filterNot { it.id in DefaultMirrors.legacyIds }
-                val storedById = kept.associateBy { it.id }
-                val presets = DefaultMirrors.list.map { preset -> storedById[preset.id] ?: preset }
-                val custom = kept.filterNot { it.id in DefaultMirrors.presetIds }
-                settings.copy(mirrors = presets + custom)
-            }
+            val normalized = normalize(loaded ?: AppSettings())
             _settings.value = normalized
+            // 把规范化结果写回一次：老版本数据没有 knownMirrorIds，靠这一步补上，
+            // 否则下次启动又会把用户删掉的预设当成「新增预设」补回来。
+            runCatching {
+                AtomicFiles.write(file, json.encodeToString(AppSettings.serializer(), normalized))
+            }
         }
+    }
+
+    /**
+     * 只做三件事：丢掉已下线的预设、保留用户的顺序、补上本次版本真正新增的预设。
+     *
+     * 之前的实现按 [DefaultMirrors.list] 的顺序重排整份列表，于是用户长按拖动排好的镜像
+     * 一关 App 就回到默认顺序——排在前面的镜像对下载体验影响很大，这个顺序必须持久。
+     * 已删除的预设则通过 [AppSettings.knownMirrorIds] 区分「用户删了」与「新版本才加进来」。
+     */
+    private fun normalize(settings: AppSettings): AppSettings {
+        val kept = settings.mirrors.filterNot { it.id in DefaultMirrors.legacyIds }
+        val known = settings.knownMirrorIds.toSet()
+        val presentIds = kept.map { it.id }.toSet()
+        val additions = DefaultMirrors.list.filter { it.id !in known && it.id !in presentIds }
+        return settings.copy(
+            mirrors = kept + additions,
+            knownMirrorIds = (known + DefaultMirrors.presetIds).toList(),
+        )
     }
 
     suspend fun setIncludePrerelease(enabled: Boolean) = update { it.copy(includePrerelease = enabled) }
@@ -76,7 +91,11 @@ class SettingsStore(
 
     private suspend fun update(transform: (AppSettings) -> AppSettings) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val next = transform(_settings.value)
+            val next = transform(_settings.value).let { changed ->
+                // 写入时一直记住「下发过哪些预设」，这样删掉预设之后不会被下一次读盘补回来。
+                val known = (changed.knownMirrorIds + DefaultMirrors.presetIds).distinct()
+                changed.copy(knownMirrorIds = known)
+            }
             _settings.value = next
             runCatching {
                 AtomicFiles.write(file, json.encodeToString(AppSettings.serializer(), next))

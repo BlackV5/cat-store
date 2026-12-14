@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Lock
@@ -223,8 +224,11 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                             app = app,
                             download = state.downloads[app.packageName],
                             onClick = { viewModel.openRepo(app.owner, app.repo) },
-                            onLongClick = { pendingDelete = app },
+                            onRemove = { pendingDelete = app },
+                            onCheck = { viewModel.checkAppUpdate(app) },
+                            onInstallLocal = { viewModel.installLocal(app) },
                             onUpdate = { viewModel.updateApp(app) },
+                            onRetry = { viewModel.retryDownload(app.packageName, app) },
                             onOpen = { viewModel.openApp(app.packageName) },
                             onCancel = { viewModel.cancelDownload(app.packageName) },
                             onDismiss = { viewModel.dismissDownload(app.packageName) },
@@ -246,8 +250,11 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                             app = app,
                             download = state.downloads[app.packageName],
                             onClick = { viewModel.openRepo(app.owner, app.repo) },
-                            onLongClick = { pendingDelete = app },
+                            onRemove = { pendingDelete = app },
+                            onCheck = { viewModel.checkAppUpdate(app) },
+                            onInstallLocal = { viewModel.installLocal(app) },
                             onUpdate = { viewModel.updateApp(app) },
+                            onRetry = { viewModel.retryDownload(app.packageName, app) },
                             onOpen = { viewModel.openApp(app.packageName) },
                             onCancel = { viewModel.cancelDownload(app.packageName) },
                             onDismiss = { viewModel.dismissDownload(app.packageName) },
@@ -296,7 +303,7 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
 
                 item {
                     Text(
-                        text = "长按卡片可从应用库移除，不会卸载已安装的应用。",
+                        text = "长按卡片可检查更新、从本地安装或移除记录；移除不会卸载应用。",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 10.dp, start = 2.dp),
@@ -407,8 +414,11 @@ private fun LibraryCard(
     app: TrackedApp,
     download: DownloadView?,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onRemove: () -> Unit,
+    onCheck: () -> Unit,
+    onInstallLocal: () -> Unit,
     onUpdate: () -> Unit,
+    onRetry: () -> Unit,
     onOpen: () -> Unit,
     onCancel: () -> Unit,
     onDismiss: () -> Unit,
@@ -416,8 +426,11 @@ private fun LibraryCard(
     onUnlock: () -> Unit,
 ) {
     val error = app.lastError
+    // 长按出菜单而不是直接问「要不要移除」：单个应用的检查更新、从本地安装都需要一个入口，
+    // 但卡片右侧已经有一个主操作按钮，再塞图标就变成一排同等权重的按钮了。
+    var menuOpen by remember { mutableStateOf(false) }
 
-    CatCard(modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
+    CatCard(modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CatAvatar(url = app.iconUrl, name = app.displayName, size = 44.dp)
@@ -452,7 +465,7 @@ private fun LibraryCard(
                     is DownloadView.Failed -> {
                         CatPrimaryButton(
                             text = "重试",
-                            onClick = onUpdate,
+                            onClick = onRetry,
                             compact = true,
                             modifier = Modifier.width(CatCardActionWidth),
                         )
@@ -565,6 +578,40 @@ private fun LibraryCard(
                         modifier = Modifier.padding(start = 6.dp),
                     )
                 }
+            }
+
+            CatDropdownMenu(
+                expanded = menuOpen,
+                onDismissRequest = { menuOpen = false },
+                title = app.displayName,
+                subtitle = app.repoFullName,
+            ) {
+                CatMenuItem(
+                    text = "检查更新",
+                    icon = Icons.Rounded.Refresh,
+                    onClick = {
+                        menuOpen = false
+                        onCheck()
+                    },
+                )
+                CatMenuItem(
+                    text = "从本地安装",
+                    icon = Icons.Rounded.FileDownload,
+                    onClick = {
+                        menuOpen = false
+                        onInstallLocal()
+                    },
+                )
+                CatMenuDivider()
+                CatMenuItem(
+                    text = "从应用库移除",
+                    icon = Icons.Rounded.Delete,
+                    danger = true,
+                    onClick = {
+                        menuOpen = false
+                        onRemove()
+                    },
+                )
             }
         }
     }

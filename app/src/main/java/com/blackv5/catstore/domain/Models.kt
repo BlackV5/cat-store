@@ -256,7 +256,14 @@ data class MirrorSetting(
 data class AppSettings(
     val includePrerelease: Boolean = false,
     val autoCheckOnLaunch: Boolean = true,
+    /**
+     * 用户看到的镜像顺序就是这一份，读盘时不再按默认列表重排。
+     *
+     * [knownMirrorIds] 记录「这个版本已经下发过的预设镜像」：只有真正新增的预设才会被补进列表，
+     * 用户删掉的预设不会被读盘逻辑复活。
+     */
     val mirrors: List<MirrorSetting> = emptyList(),
+    val knownMirrorIds: List<String> = emptyList(),
 )
 
 data class MirrorCandidate(

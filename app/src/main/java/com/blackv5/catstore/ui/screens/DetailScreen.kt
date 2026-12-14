@@ -17,6 +17,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.History
@@ -161,6 +163,8 @@ fun DetailScreen(
                     },
                     onUninstall = { detail.tracked?.let { viewModel.uninstall(it.packageName) } },
                     onRemove = { detail.tracked?.let { viewModel.removeApp(it.packageName) } },
+                    onCheck = { detail.tracked?.let(viewModel::checkAppUpdate) },
+                    onInstallLocal = { detail.tracked?.let(viewModel::installLocal) },
                     openUrl = { viewModel.openRepo(detail.summary.owner, detail.summary.name) },
                 )
             }
@@ -171,6 +175,7 @@ fun DetailScreen(
                         download = download,
                         onCancel = { viewModel.cancelDownload(downloadKey) },
                         onDismiss = { viewModel.dismissDownload(downloadKey) },
+                        onRetry = { viewModel.retryDownload(downloadKey, detail.tracked) },
                     )
                 }
             }
@@ -216,6 +221,8 @@ private fun HeroCard(
     onToggleFallback: () -> Unit,
     onUninstall: () -> Unit,
     onRemove: () -> Unit,
+    onCheck: () -> Unit,
+    onInstallLocal: () -> Unit,
     openUrl: () -> Unit,
 ) {
     val summary = detail.summary
@@ -280,6 +287,25 @@ private fun HeroCard(
                         },
                     )
                     if (tracked != null) {
+                        // 只查这一个应用：整库检查在条目多时会把结论稀释成进度数字。
+                        CatMenuItem(
+                            text = "检查更新",
+                            icon = Icons.Rounded.Refresh,
+                            onClick = {
+                                menuOpen = false
+                                onCheck()
+                            },
+                        )
+                        // 已经下好但还没装成的包，直接本地安装，不再走一次网络请求。
+                        CatMenuItem(
+                            text = "从本地安装",
+                            icon = Icons.Rounded.FileDownload,
+                            onClick = {
+                                menuOpen = false
+                                onInstallLocal()
+                            },
+                        )
+                        CatMenuDivider()
                         CatMenuItem(
                             text = if (tracked.pin != null) "更换锁定文件" else "选择锁定文件",
                             icon = if (tracked.pin != null) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
@@ -484,6 +510,7 @@ private fun DownloadStatusCard(
     download: DownloadView,
     onCancel: () -> Unit,
     onDismiss: () -> Unit,
+    onRetry: () -> Unit,
 ) {
     CatCard {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -525,6 +552,7 @@ private fun DownloadStatusCard(
                         color = MaterialTheme.colorScheme.error,
                     )
                     Row(modifier = Modifier.padding(top = 4.dp)) {
+                        CatTextButton(text = "重试", onClick = onRetry)
                         CatTextButton(text = "关闭", onClick = onDismiss)
                     }
                 }
