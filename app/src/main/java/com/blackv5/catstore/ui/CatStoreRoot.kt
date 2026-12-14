@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
@@ -25,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +68,25 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
     val darkTheme = rememberDarkTheme(state.settings)
     val pureBlack = darkTheme && state.settings.darkStyle == DarkStyle.PURE_BLACK
     val navigationBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    // 三个主页面放进横向 Pager：点底栏走动画滚页，横滑反过来回写当前 tab。
+    val pagerState = rememberPagerState(initialPage = state.tab.ordinal) { MainTab.entries.size }
+
+    LaunchedEffect(state.tab) {
+        val target = state.tab.ordinal
+        // 只在「目标页 ≠ 当前页，且没有正在进行的滑动」时主动滚；否则会和手指拖拽抢同一个滚动。
+        if (pagerState.currentPage != target && !pagerState.isScrollInProgress) {
+            pagerState.animateScrollToPage(target)
+        }
+    }
+
+    LaunchedEffect(pagerState) {
+        // 手指滑到哪一页，底栏高亮就跟到哪一页（不等松手落位）。
+        snapshotFlow { pagerState.currentPage }.collect { page ->
+            val tab = MainTab.entries.getOrNull(page) ?: return@collect
+            if (viewModel.state.value.tab != tab) viewModel.selectTab(tab)
+        }
+    }
 
     LaunchedEffect(state.message?.id) {
         val message = state.message ?: return@LaunchedEffect
@@ -110,10 +132,18 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
                             .padding(padding),
                     ) {
                         when (val overlay = state.overlay) {
-                            null -> when (state.tab) {
-                                MainTab.Library -> LibraryScreen(state = state, viewModel = viewModel)
-                                MainTab.Discover -> DiscoverScreen(state = state, viewModel = viewModel)
-                                MainTab.Settings -> SettingsScreen(state = state, viewModel = viewModel)
+                            null -> HorizontalPager(
+                                state = pagerState,
+                                modifier = Modifier.fillMaxSize(),
+                                // 不留常驻的相邻页：三页都挂着就等于同时跑三层毛玻璃，横滑会掉帧。
+                                // 滚动位置由 CatGlassScreen 里的 rememberSaveable 列表状态保住。
+                                key = { MainTab.entries[it].name },
+                            ) { page ->
+                                when (MainTab.entries[page]) {
+                                    MainTab.Library -> LibraryScreen(state = state, viewModel = viewModel)
+                                    MainTab.Discover -> DiscoverScreen(state = state, viewModel = viewModel)
+                                    MainTab.Settings -> SettingsScreen(state = state, viewModel = viewModel)
+                                }
                             }
 
                             is Overlay.Repo -> DetailScreen(

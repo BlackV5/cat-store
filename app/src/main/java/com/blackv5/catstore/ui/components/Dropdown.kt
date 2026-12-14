@@ -2,14 +2,11 @@ package com.blackv5.catstore.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,17 +25,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 
 /**
  * 统一的下拉菜单：圆角浮层 + 可选标题 + 图标行 + 危险项分色。
  *
- * 之前各处的「⋯」菜单直接用 Material 默认样式：直角、无图标、删除项和普通项同色，
- * 点开之后看不出哪一项是破坏性的。这里把菜单外壳和行样式都固定下来。
+ * 尺寸比 Material 默认宽一档（[minWidth] 默认 248dp，最宽 340dp）：菜单里常放仓库全名和
+ * 「HTTP 502 · 超时」这类长状态，按默认宽度每行都被省略号截断。
+ *
+ * [offset] 用来「按点开的位置弹出」：长按卡片菜单时把手指落点传进来，菜单就贴在那一行，
+ * 而不是永远挂在容器左上角。M3 的 DropdownMenu 自己会在下方放不下时向上翻。
  */
 @Composable
 fun CatDropdownMenu(
@@ -47,24 +46,27 @@ fun CatDropdownMenu(
     modifier: Modifier = Modifier,
     title: String? = null,
     subtitle: String? = null,
+    offset: DpOffset = DpOffset.Zero,
+    minWidth: Dp = 248.dp,
     content: @Composable () -> Unit,
 ) {
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
-        modifier = modifier.widthIn(min = 208.dp),
-        shape = RoundedCornerShape(18.dp),
+        modifier = modifier.widthIn(min = minWidth, max = 340.dp),
+        offset = offset,
+        shape = RoundedCornerShape(20.dp),
         containerColor = MaterialTheme.colorScheme.surface,
         tonalElevation = 0.dp,
-        shadowElevation = 8.dp,
+        shadowElevation = 10.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
     ) {
-        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+        Column(modifier = Modifier.padding(vertical = 6.dp)) {
             if (title != null) {
-                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -76,6 +78,7 @@ fun CatDropdownMenu(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 2.dp),
                         )
                     }
                 }
@@ -108,21 +111,21 @@ fun CatMenuItem(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (icon != null) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = contentColor,
-                modifier = Modifier.size(17.dp),
+                modifier = Modifier.size(18.dp),
             )
         } else {
-            Box(modifier = Modifier.size(17.dp))
+            Box(modifier = Modifier.size(18.dp))
         }
         Text(
             text = text,
@@ -143,85 +146,6 @@ fun CatMenuDivider() {
         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
     )
-}
-
-/**
- * 居中弹出的菜单，用于「长按某一行」这类没有锚点按钮的场景。
- *
- * [CatDropdownMenu] 必须挂在锚点旁边（DropdownMenu 是相对锚点定位的），长按触发的菜单
- * 没有锚点可依，塞在列表行里会贴着行边缘弹出、还可能被列表裁掉。这里用一个
- * `usePlatformDefaultWidth = false` 的 Dialog 铺满窗口，内容卡片居中，点外部关闭。
- */
-@Composable
-fun CatCenterMenu(
-    visible: Boolean,
-    onDismissRequest: () -> Unit,
-    title: String? = null,
-    subtitle: String? = null,
-    content: @Composable () -> Unit,
-) {
-    if (!visible) return
-    Dialog(
-        onDismissRequest = onDismissRequest,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Box(
-            // 窗口是全屏的（usePlatformDefaultWidth = false），系统层面没有「外部」可点，
-            // 所以遮罩区要自己吃掉点击当作关闭；卡片本身再吃掉点击，避免穿透到遮罩。
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(onDismissRequest) {
-                    detectTapGestures(onTap = { onDismissRequest() })
-                }
-                .padding(horizontal = 44.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(
-                modifier = Modifier
-                    .pointerInput(Unit) {
-                        detectTapGestures(onTap = { })
-                    }
-                    .fillMaxWidth()
-                    .widthIn(max = 340.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-                        shape = RoundedCornerShape(20.dp),
-                    )
-                    .padding(vertical = 6.dp),
-            ) {
-                if (title != null) {
-                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (subtitle != null) {
-                            Text(
-                                text = subtitle,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(top = 2.dp),
-                            )
-                        }
-                    }
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                    )
-                }
-                Column(modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
-                    content()
-                }
-            }
-        }
-    }
 }
 
 /**

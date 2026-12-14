@@ -297,22 +297,29 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             postMessage("请先关联仓库，再检查更新")
             return
         }
-        if (checkJob?.isActive == true) {
-            postMessage("正在检查更新，请稍候")
+        if (checkJob?.isActive == true || _state.value.checkingPackage != null) {
+            postMessage("正在检查，请稍候")
             return
         }
         checkJob = viewModelScope.launch {
-            _state.update { it.copy(checking = true, checkProgress = "1/1") }
+            _state.update { it.copy(checkingPackage = app.packageName) }
             try {
                 checkOne(app)
             } finally {
-                _state.update { it.copy(checking = false, checkProgress = "") }
+                _state.update { it.copy(checkingPackage = null) }
             }
             val refreshed = graph.library.apps.value.firstOrNull { it.packageName == app.packageName }
             val text = when {
                 refreshed == null -> "已检查 ${app.displayName}"
                 refreshed.lastError != null -> "${app.displayName} 检查失败：${refreshed.lastError}"
-                refreshed.updateAvailable -> "${app.displayName} 有新版本 ${refreshed.latestVersion.orEmpty()}".trim()
+                refreshed.updateAvailable -> {
+                    val version = refreshed.latestVersion.orEmpty()
+                    if (version.isNotBlank()) {
+                        "${app.displayName} 有新版本 $version，点卡片右侧「更新」下载"
+                    } else {
+                        "${app.displayName} 有新版本，点卡片右侧「更新」下载"
+                    }
+                }
                 else -> "${app.displayName} 已是最新版本"
             }
             postMessage(text)

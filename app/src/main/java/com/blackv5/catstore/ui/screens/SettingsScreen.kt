@@ -65,7 +65,6 @@ import com.blackv5.catstore.domain.MirrorTestResult
 import com.blackv5.catstore.domain.ThemeMode
 import com.blackv5.catstore.ui.StoreUiState
 import com.blackv5.catstore.ui.StoreViewModel
-import com.blackv5.catstore.ui.components.CatCenterMenu
 import com.blackv5.catstore.ui.components.CatDropdownMenu
 import com.blackv5.catstore.ui.components.CatGlassScreen
 import com.blackv5.catstore.ui.components.CatMenuDivider
@@ -121,14 +120,14 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
             SettingsCard {
                 SettingsSwitchRow(
                     title = "包含预发布版本",
-                    summary = "检查更新时把 alpha、beta、rc 等 Release 也算进来",
+                    summary = "含 alpha / beta / rc",
                     checked = state.settings.includePrerelease,
                     onCheckedChange = viewModel::setIncludePrerelease,
                 )
                 SettingsDivider()
                 SettingsSwitchRow(
                     title = "启动时检查更新",
-                    summary = "打开应用后自动刷新库中应用的 Release 状态",
+                    summary = "打开应用时刷新一次",
                     checked = state.settings.autoCheckOnLaunch,
                     onCheckedChange = viewModel::setAutoCheckOnLaunch,
                 )
@@ -138,27 +137,50 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
         item { SettingsSectionTitle("外观") }
         item {
             SettingsCard {
-                BasicComponent(
-                    title = "主题",
-                    summary = themeSummary(settings),
-                    onClick = { themeMenu = true },
-                    endActions = {
-                        CatMenuPill(
-                            text = themeModeLabel(settings.themeMode),
-                            color = if (settings.themeMode == ThemeMode.SYSTEM) {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            } else {
-                                MaterialTheme.colorScheme.secondary
-                            },
-                            expandable = true,
-                        )
-                    },
-                )
+                // 菜单挂在行上而不是屏幕中央：点哪一行，就从那一行下方展开（下方放不下时自动向上翻）。
+                Box {
+                    BasicComponent(
+                        title = "主题",
+                        summary = themeSummary(settings),
+                        onClick = { themeMenu = true },
+                        endActions = {
+                            CatMenuPill(
+                                text = themeModeLabel(settings.themeMode),
+                                color = if (settings.themeMode == ThemeMode.SYSTEM) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.secondary
+                                },
+                                expandable = true,
+                            )
+                        },
+                    )
+                    CatDropdownMenu(
+                        expanded = themeMenu,
+                        onDismissRequest = { themeMenu = false },
+                        title = "主题",
+                    ) {
+                        ThemeMode.entries.forEach { mode ->
+                            CatMenuItem(
+                                text = themeModeLabel(mode),
+                                onClick = {
+                                    themeMenu = false
+                                    viewModel.setThemeMode(mode)
+                                },
+                                trailing = if (mode == settings.themeMode) {
+                                    { CatMenuPill(text = "当前", color = MaterialTheme.colorScheme.secondary) }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
+                    }
+                }
                 if (settings.themeMode == ThemeMode.SCHEDULED) {
                     SettingsDivider()
                     BasicComponent(
                         title = "深色开始",
-                        summary = "到点自动切到深色；跨零点（如 22:00 → 07:00）直接按时间先后判断",
+                        summary = null,
                         onClick = {
                             pickTime(settings.darkStartMinute) { viewModel.setNightStart(it) }
                         },
@@ -172,7 +194,7 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                     SettingsDivider()
                     BasicComponent(
                         title = "深色结束",
-                        summary = "到点回到浅色",
+                        summary = null,
                         onClick = {
                             pickTime(settings.darkEndMinute) { viewModel.setNightEnd(it) }
                         },
@@ -185,30 +207,52 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                     )
                 }
                 SettingsDivider()
-                BasicComponent(
-                    title = "深色风格",
-                    summary = if (settings.darkStyle == DarkStyle.PURE_BLACK) {
-                        "纯黑：背景压到 #000000，OLED 省电、对比更强"
-                    } else {
-                        "普通黑：深灰底，卡片与分割线之间保留一点层次"
-                    },
-                    onClick = { darkStyleMenu = true },
-                    endActions = {
-                        CatMenuPill(
-                            text = if (settings.darkStyle == DarkStyle.PURE_BLACK) "纯黑" else "普通黑",
-                            color = if (settings.darkStyle == DarkStyle.PURE_BLACK) {
-                                MaterialTheme.colorScheme.secondary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            expandable = true,
-                        )
-                    },
-                )
+                Box {
+                    BasicComponent(
+                        title = "深色风格",
+                        summary = if (settings.darkStyle == DarkStyle.PURE_BLACK) {
+                            "OLED 纯黑更省电"
+                        } else {
+                            "深灰底，卡片有层次"
+                        },
+                        onClick = { darkStyleMenu = true },
+                        endActions = {
+                            CatMenuPill(
+                                text = if (settings.darkStyle == DarkStyle.PURE_BLACK) "纯黑" else "普通黑",
+                                color = if (settings.darkStyle == DarkStyle.PURE_BLACK) {
+                                    MaterialTheme.colorScheme.secondary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                expandable = true,
+                            )
+                        },
+                    )
+                    CatDropdownMenu(
+                        expanded = darkStyleMenu,
+                        onDismissRequest = { darkStyleMenu = false },
+                        title = "深色风格",
+                    ) {
+                        DarkStyle.entries.forEach { style ->
+                            CatMenuItem(
+                                text = if (style == DarkStyle.PURE_BLACK) "纯黑（OLED）" else "普通黑",
+                                onClick = {
+                                    darkStyleMenu = false
+                                    viewModel.setDarkStyle(style)
+                                },
+                                trailing = if (style == settings.darkStyle) {
+                                    { CatMenuPill(text = "当前", color = MaterialTheme.colorScheme.secondary) }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
+                    }
+                }
                 SettingsDivider()
                 SettingsSwitchRow(
                     title = "悬浮底栏",
-                    summary = "底栏变成圆角胶囊浮在内容上方；关闭则贴着屏幕底边显示",
+                    summary = "胶囊样式，浮在内容上",
                     checked = settings.floatingBottomBar,
                     onCheckedChange = viewModel::setFloatingBottomBar,
                 )
@@ -219,8 +263,8 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
         item {
             SettingsCard {
                 BasicComponent(
-                    title = "按顺序尝试已启用的镜像",
-                    summary = "全部失败后回退直连 GitHub；长按行编辑/测试/删除，长按 ☰ 拖动排序",
+                    title = "镜像顺序",
+                    summary = "长按行设置 · 拖动 ☰ 排序",
                     endActions = {
                         CatMenuPill(text = "${state.settings.mirrors.count { it.enabled }} 个启用")
                     },
@@ -294,7 +338,7 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                 SettingsDivider()
                 BasicComponent(
                     title = "直连 GitHub",
-                    summary = "所有镜像失败后的最后回退，始终可用",
+                    summary = "镜像全失败时回退",
                     startAction = {
                         Icon(
                             imageVector = Icons.Rounded.CheckCircle,
@@ -339,7 +383,7 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
             SettingsCard {
                 BasicComponent(
                     title = "故障日志",
-                    summary = "记录更新判定、下载与安装的过程；出问题时导出这一段即可定位",
+                    summary = "排查用，可导出",
                     onClick = viewModel::openDiagnostics,
                     endActions = {
                         Icon(
@@ -352,8 +396,8 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                 )
                 SettingsDivider()
                 BasicComponent(
-                    title = "应用签名 SHA-256",
-                    summary = state.appSignature ?: "读取失败",
+                    title = "应用签名",
+                    summary = state.appSignature?.let { "${it.take(20)}…" } ?: "读取失败",
                 )
             }
         }
@@ -377,60 +421,6 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                 )
             }
         }
-    }
-
-    CatCenterMenu(
-        visible = themeMenu,
-        onDismissRequest = { themeMenu = false },
-        title = "主题",
-        subtitle = "定时模式按下面设置的起止时间自动切换",
-    ) {
-        ThemeMode.entries.forEach { mode ->
-            CatMenuItem(
-                text = themeModeLabel(mode),
-                onClick = {
-                    themeMenu = false
-                    viewModel.setThemeMode(mode)
-                },
-                trailing = if (mode == settings.themeMode) {
-                    { CatMenuPill(text = "当前", color = MaterialTheme.colorScheme.secondary) }
-                } else {
-                    null
-                },
-            )
-        }
-    }
-
-    CatCenterMenu(
-        visible = darkStyleMenu,
-        onDismissRequest = { darkStyleMenu = false },
-        title = "深色风格",
-        subtitle = "只在深色下生效，切换时背景会平滑过渡",
-    ) {
-        CatMenuItem(
-            text = "普通黑",
-            onClick = {
-                darkStyleMenu = false
-                viewModel.setDarkStyle(DarkStyle.NORMAL)
-            },
-            trailing = if (settings.darkStyle == DarkStyle.NORMAL) {
-                { CatMenuPill(text = "当前", color = MaterialTheme.colorScheme.secondary) }
-            } else {
-                null
-            },
-        )
-        CatMenuItem(
-            text = "纯黑（OLED）",
-            onClick = {
-                darkStyleMenu = false
-                viewModel.setDarkStyle(DarkStyle.PURE_BLACK)
-            },
-            trailing = if (settings.darkStyle == DarkStyle.PURE_BLACK) {
-                { CatMenuPill(text = "当前", color = MaterialTheme.colorScheme.secondary) }
-            } else {
-                null
-            },
-        )
     }
 
     if (addDialog || editing != null) {
@@ -559,22 +549,18 @@ private fun themeModeLabel(mode: ThemeMode): String = when (mode) {
 }
 
 private fun themeSummary(settings: AppSettings): String = when (settings.themeMode) {
-    ThemeMode.SYSTEM -> "跟随系统的深色开关；系统切深色时这里也一起变"
-    ThemeMode.LIGHT -> "始终浅色，不受系统设置影响"
-    ThemeMode.DARK -> "始终深色，不受系统设置影响"
-    ThemeMode.SCHEDULED -> "每天 ${formatMinuteOfDay(settings.darkStartMinute)} 到 " +
-        "${formatMinuteOfDay(settings.darkEndMinute)} 自动深色，其余时间浅色"
+    ThemeMode.SYSTEM -> "跟系统走"
+    ThemeMode.LIGHT -> "固定浅色"
+    ThemeMode.DARK -> "固定深色"
+    ThemeMode.SCHEDULED -> "${formatMinuteOfDay(settings.darkStartMinute)}–" +
+        "${formatMinuteOfDay(settings.darkEndMinute)} 深色"
 }
 
 /**
- * 单个镜像：左侧 ☰ 拖动手柄 + 标题/模板 + 右侧启用开关。
+ * 单个镜像：☰ 拖动手柄 + 名称（开了 API 代理时名称后面跟一枚小标签）+ 模板 + 右侧开关。
  *
- * 之前每个镜像下面还挂一行「代理 GitHub API + 开关」，一行里挤了四个可点区域，
- * 整组列表看起来像表单。现在测试、API、删除收进「⋯」菜单（长按整行打开），
- * API 是否开启用标题旁的小标签表示，一眼能看出状态又不多占一行。
- *
- * 排序从菜单里的「上移/下移」换成手柄拖动：前者每点一次只挪一格、还得重开菜单，
- * 后者按住 ☰ 就能连续上下拖。手柄在按下时就把事件吃掉，避免和整行的长按菜单抢。
+ * 测试、编辑、API 开关、删除都收进长按菜单，菜单挂在这一行上，从行下方展开（下方放不下会向上翻）。
+ * 「API」只是状态标签；开关本身在菜单里，一行里不放四个可点区域。
  */
 @Composable
 private fun MirrorRow(
@@ -607,63 +593,116 @@ private fun MirrorRow(
             .graphicsLayer { translationY = dragOffset }
             .onGloballyPositioned { onMeasured(it.size.height) },
     ) {
-        BasicComponent(
-            modifier = Modifier.combinedClickable(
-                onClick = {},
-                onLongClick = { menuOpen = true },
-                onLongClickLabel = "镜像设置",
-            ),
-            title = mirror.name.ifBlank { "未命名镜像" },
-            summary = mirror.template,
-            startAction = {
-                Icon(
-                    imageVector = Icons.Rounded.DragHandle,
-                    contentDescription = "长按拖动排序",
-                    tint = if (dragging) {
-                        MaterialTheme.colorScheme.secondary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                    },
-                    modifier = Modifier
-                        .size(24.dp)
-                        .pointerInput(mirror.id) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false)
-                                // 先吃掉按下，整行的 combinedClickable 就不会再判成长按菜单。
-                                down.consume()
-                                val longPress = awaitLongPressOrCancellation(down.id)
-                                if (longPress != null) {
-                                    longPress.consume()
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    dragStartLatest()
-                                    drag(longPress.id) { change ->
-                                        val dy = change.position.y - change.previousPosition.y
-                                        change.consume()
-                                        dragLatest(dy)
-                                    }
-                                    dragEndLatest()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    onClick = {},
+                    onLongClick = { menuOpen = true },
+                    onLongClickLabel = "镜像设置",
+                )
+                .padding(start = 4.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.DragHandle,
+                contentDescription = "长按拖动排序",
+                tint = if (dragging) {
+                    MaterialTheme.colorScheme.secondary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                },
+                modifier = Modifier
+                    .size(24.dp)
+                    .pointerInput(mirror.id) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            // 先吃掉按下，整行的 combinedClickable 就不会再判成长按菜单。
+                            down.consume()
+                            val longPress = awaitLongPressOrCancellation(down.id)
+                            if (longPress != null) {
+                                longPress.consume()
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                dragStartLatest()
+                                drag(longPress.id) { change ->
+                                    val dy = change.position.y - change.previousPosition.y
+                                    change.consume()
+                                    dragLatest(dy)
                                 }
+                                dragEndLatest()
                             }
                         }
-                        .padding(horizontal = 4.dp),
-                )
-            },
-            endActions = {
-                MiuixSwitch(checked = mirror.enabled, onCheckedChange = { enabledLatest(it) })
-            },
-        bottomAction = if (mirror.apiEnabled || test != null) {
-            {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(bottom = 2.dp),
-                ) {
-                    if (mirror.apiEnabled) {
-                        CatMenuPill("API 已代理")
                     }
+                    .padding(horizontal = 4.dp),
+            )
+            Column(modifier = Modifier.weight(1f).padding(start = 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = mirror.name.ifBlank { "未命名镜像" },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    // 状态贴在名称旁边：原来它单独占一行，一屏镜像多时整组看起来像表单。
+                    if (mirror.apiEnabled) {
+                        Box(modifier = Modifier.padding(start = 6.dp)) {
+                            CatMenuPill(text = "API")
+                        }
+                    }
+                }
+                Text(
+                    text = mirror.template,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 1.dp),
+                )
+                if (test != null) {
+                    Text(
+                        text = test.message,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (test.ok) {
+                            MaterialTheme.colorScheme.secondary
+                        } else {
+                            MaterialTheme.colorScheme.error
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+            }
+            MiuixSwitch(checked = mirror.enabled, onCheckedChange = { enabledLatest(it) })
+        }
+
+        CatDropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+            title = mirror.name.ifBlank { "未命名镜像" },
+            subtitle = if (mirror.enabled) "已启用" else "已停用",
+        ) {
+            CatMenuItem(
+                text = "编辑镜像",
+                icon = Icons.Rounded.Edit,
+                onClick = {
+                    menuOpen = false
+                    onEdit()
+                },
+            )
+            CatMenuItem(
+                text = "测试连接",
+                icon = Icons.Rounded.Speed,
+                onClick = {
+                    menuOpen = false
+                    onTest()
+                },
+                trailing = {
                     if (test != null) {
                         CatMenuPill(
-                            text = test.message,
+                            text = if (test.ok) "通" else "失败",
                             color = if (test.ok) {
                                 MaterialTheme.colorScheme.secondary
                             } else {
@@ -671,81 +710,42 @@ private fun MirrorRow(
                             },
                         )
                     }
-                }
-            }
-        } else {
-            null
-        },
-        )
-    }
-
-    CatCenterMenu(
-        visible = menuOpen,
-        onDismissRequest = { menuOpen = false },
-        title = mirror.name.ifBlank { "未命名镜像" },
-        subtitle = if (mirror.enabled) "已启用" else "已停用",
-    ) {
-        CatMenuItem(
-            text = "编辑镜像",
-            icon = Icons.Rounded.Edit,
-            onClick = {
-                menuOpen = false
-                onEdit()
-            },
-        )
-        CatMenuItem(
-            text = "测试连接",
-            icon = Icons.Rounded.Speed,
-            onClick = {
-                menuOpen = false
-                onTest()
-            },
-            trailing = {
-                if (test != null) {
+                },
+            )
+            CatMenuItem(
+                text = "代理 GitHub API",
+                icon = Icons.Rounded.Cloud,
+                enabled = apiCapable,
+                onClick = {
+                    menuOpen = false
+                    onApiToggle(!mirror.apiEnabled)
+                },
+                trailing = {
                     CatMenuPill(
-                        text = if (test.ok) "通" else "失败",
-                        color = if (test.ok) {
+                        text = when {
+                            !apiCapable -> "需 {url}"
+                            mirror.apiEnabled -> "已开"
+                            else -> "关闭"
+                        },
+                        color = if (mirror.apiEnabled && apiCapable) {
                             MaterialTheme.colorScheme.secondary
                         } else {
-                            MaterialTheme.colorScheme.error
+                            MaterialTheme.colorScheme.onSurfaceVariant
                         },
                     )
-                }
-            },
-        )
-        CatMenuItem(
-            text = "代理 GitHub API",
-            icon = Icons.Rounded.Cloud,
-            enabled = apiCapable,
-            onClick = {
-                menuOpen = false
-                onApiToggle(!mirror.apiEnabled)
-            },
-            trailing = {
-                CatMenuPill(
-                    text = when {
-                        !apiCapable -> "需 {url}"
-                        mirror.apiEnabled -> "已开"
-                        else -> "关闭"
-                    },
-                    color = if (mirror.apiEnabled && apiCapable) {
-                        MaterialTheme.colorScheme.secondary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            },
-        )
-        CatMenuDivider()
-        CatMenuItem(
-            text = "删除镜像",
-            icon = Icons.Rounded.Delete,
-            danger = true,
-            onClick = {
-                menuOpen = false
-                onDelete()
-            },
-        )
+                },
+            )
+            CatMenuDivider()
+            CatMenuItem(
+                text = "删除镜像",
+                icon = Icons.Rounded.Delete,
+                danger = true,
+                onClick = {
+                    menuOpen = false
+                    onDelete()
+                },
+            )
+        }
     }
 }
 
@@ -781,7 +781,7 @@ private fun MirrorDialog(
                         .fillMaxWidth()
                         .padding(top = 10.dp),
                     supportingText = {
-                        Text("使用 {url}，或同时使用 {owner} {repo} {tag} {asset}")
+                        Text("支持 {url} 或 {owner}{repo}{tag}{asset}")
                     },
                     isError = error != null,
                 )
@@ -797,9 +797,9 @@ private fun MirrorDialog(
                         )
                         Text(
                             text = if (apiCapable) {
-                                "搜索与 Release 等数据请求也走该镜像"
+                                "数据请求也走该镜像"
                             } else {
-                                "需要 {url} 形式才能代理 API"
+                                "需含 {url}"
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

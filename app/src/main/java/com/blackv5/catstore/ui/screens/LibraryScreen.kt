@@ -3,7 +3,7 @@ package com.blackv5.catstore.ui.screens
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
@@ -41,8 +42,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.blackv5.catstore.domain.PinState
 import com.blackv5.catstore.domain.TrackedApp
@@ -51,7 +59,6 @@ import com.blackv5.catstore.ui.MainTab
 import com.blackv5.catstore.ui.StoreUiState
 import com.blackv5.catstore.ui.StoreViewModel
 import com.blackv5.catstore.ui.components.CatAvatar
-import com.blackv5.catstore.ui.components.CatBanner
 import com.blackv5.catstore.ui.components.CatCard
 import com.blackv5.catstore.ui.components.CatConfirmDialog
 import com.blackv5.catstore.ui.components.CatDropdownMenu
@@ -158,10 +165,6 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
         },
         bottomPadding = 150.dp,
     ) {
-        if (state.checking && state.checkProgress.isNotEmpty()) {
-            item { CatBanner(text = "正在检查更新 ${state.checkProgress}") }
-        }
-
         when {
             state.libraryLoading -> item {
                 Row(
@@ -212,6 +215,7 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         installed = state.library.count { it.isInstalled },
                         pending = pending.size,
                         checking = state.checking,
+                        checkProgress = state.checkProgress,
                         onCheck = { viewModel.checkUpdates() },
                         onPending = viewModel::openImport,
                     )
@@ -225,6 +229,7 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                             download = state.downloads[app.packageName],
                             onClick = { viewModel.openRepo(app.owner, app.repo) },
                             onRemove = { pendingDelete = app },
+                            checking = state.checkingPackage == app.packageName,
                             onCheck = { viewModel.checkAppUpdate(app) },
                             onInstallLocal = { viewModel.installLocal(app) },
                             onUpdate = { viewModel.updateApp(app) },
@@ -251,6 +256,7 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                             download = state.downloads[app.packageName],
                             onClick = { viewModel.openRepo(app.owner, app.repo) },
                             onRemove = { pendingDelete = app },
+                            checking = state.checkingPackage == app.packageName,
                             onCheck = { viewModel.checkAppUpdate(app) },
                             onInstallLocal = { viewModel.installLocal(app) },
                             onUpdate = { viewModel.updateApp(app) },
@@ -303,7 +309,7 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
 
                 item {
                     Text(
-                        text = "长按卡片可检查更新、从本地安装或移除记录；移除不会卸载应用。",
+                        text = "点版本号旁的 ⟳ 只检查这一个应用；长按卡片可本地安装或移除记录（不会卸载应用）。",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 10.dp, start = 2.dp),
@@ -338,6 +344,7 @@ private fun OverviewCard(
     installed: Int,
     pending: Int,
     checking: Boolean,
+    checkProgress: String,
     onCheck: () -> Unit,
     onPending: () -> Unit,
 ) {
@@ -371,7 +378,12 @@ private fun OverviewCard(
             )
 
             CatPrimaryButton(
-                text = "检查更新",
+                // 进度直接写在按钮上，比顶部再加一条横幅更直观，也不会挤动下面的列表。
+                text = when {
+                    !checking -> "检查全部更新"
+                    checkProgress.isBlank() -> "正在检查…"
+                    else -> "检查中 $checkProgress"
+                },
                 onClick = onCheck,
                 loading = checking,
                 icon = Icons.Rounded.Refresh,
@@ -413,6 +425,7 @@ private fun Metric(
 private fun LibraryCard(
     app: TrackedApp,
     download: DownloadView?,
+    checking: Boolean,
     onClick: () -> Unit,
     onRemove: () -> Unit,
     onCheck: () -> Unit,
@@ -429,8 +442,34 @@ private fun LibraryCard(
     // 长按出菜单而不是直接问「要不要移除」：单个应用的检查更新、从本地安装都需要一个入口，
     // 但卡片右侧已经有一个主操作按钮，再塞图标就变成一排同等权重的按钮了。
     var menuOpen by remember { mutableStateOf(false) }
+    // 长按点在哪，菜单就从那里展开（相对卡片顶部的位移）。
+    var menuOffsetY by remember { mutableStateOf(0.dp) }
+    val density = LocalDensity.current
 
-    CatCard(modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })) {
+    CatCard(
+        modifier = Modifier
+            // 用 pointerInput 而不是 combinedClickable，是为了拿到长按落点，让菜单贴在那一点；
+            // 读屏的点击/长按语义因此要自己补上。
+            .semantics {
+                onClick(label = "打开仓库") {
+                    onClick()
+                    true
+                }
+                onLongClick(label = "更多操作") {
+                    menuOpen = true
+                    true
+                }
+            }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { onClick() },
+                    onLongPress = { position ->
+                        menuOffsetY = with(density) { position.y.toDp() }
+                        menuOpen = true
+                    },
+                )
+            },
+    ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CatAvatar(url = app.iconUrl, name = app.displayName, size = 44.dp)
@@ -451,7 +490,12 @@ private fun LibraryCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 1.dp),
                     )
-                    VersionLine(app = app, modifier = Modifier.padding(top = 4.dp))
+                    VersionLine(
+                        app = app,
+                        checking = checking,
+                        onCheck = onCheck,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
@@ -585,6 +629,7 @@ private fun LibraryCard(
                 onDismissRequest = { menuOpen = false },
                 title = app.displayName,
                 subtitle = app.repoFullName,
+                offset = DpOffset(0.dp, menuOffsetY),
             ) {
                 CatMenuItem(
                     text = "检查更新",
@@ -594,6 +639,17 @@ private fun LibraryCard(
                         onCheck()
                     },
                 )
+                if (app.updateAvailable) {
+                    // 查到新版本之后不必再回卡片找按钮，菜单里直接给下载入口。
+                    CatMenuItem(
+                        text = "安装更新",
+                        icon = Icons.Rounded.FileDownload,
+                        onClick = {
+                            menuOpen = false
+                            onUpdate()
+                        },
+                    )
+                }
                 CatMenuItem(
                     text = "从本地安装",
                     icon = Icons.Rounded.FileDownload,
@@ -626,7 +682,12 @@ private val CatCardActionWidth = 76.dp
  * 目标版本优先取 APK 文件里的真实 versionName（[TrackedApp.latestVersion]）。
  */
 @Composable
-private fun VersionLine(app: TrackedApp, modifier: Modifier = Modifier) {
+private fun VersionLine(
+    app: TrackedApp,
+    checking: Boolean,
+    onCheck: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val current = app.currentVersion
     val target = app.latestVersion
     val text: String
@@ -675,14 +736,37 @@ private fun VersionLine(app: TrackedApp, modifier: Modifier = Modifier) {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         }
     }
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = color,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier,
-    )
+    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        // 单个应用的检查入口就放在版本号旁边：点它只查这一个，结果（有新版本）会立刻反映到
+        // 同一张卡片的主按钮上，不用再去长按菜单里找。
+        Box(
+            modifier = Modifier
+                .padding(start = 4.dp)
+                .size(28.dp)
+                .clip(CircleShape)
+                .clickable(enabled = !checking, onClick = onCheck),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (checking) {
+                CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 1.8.dp)
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = "检查 ${app.displayName} 的更新",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+        }
+    }
 }
 
 /** 锁定栏：未锁定时提示跟随最新 Release，锁定后显示具体文件名。 */

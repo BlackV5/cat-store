@@ -112,6 +112,8 @@ data class StoreUiState(
     val library: List<TrackedApp> = emptyList(),
     val checking: Boolean = false,
     val checkProgress: String = "",
+    /** 正在单独检查的那个应用（卡片上的 ⟳ 要转起来）；整库检查时为 null。 */
+    val checkingPackage: String? = null,
     val downloads: Map<String, DownloadView> = emptyMap(),
     val query: String = "",
     val searching: Boolean = false,
