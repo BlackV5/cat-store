@@ -16,7 +16,11 @@ object AssetIdentity {
         "aarch64",
         "arm64",
         "armeabi",
+        "armv7",
         "x86_64",
+        "x86-64",
+        "amd64",
+        "x64",
         "x86",
         "universal",
     )
@@ -41,12 +45,18 @@ object AssetIdentity {
         return value
     }
 
+    /**
+     * 文件 ABI。除 Android 常见写法（`arm64-v8a` / `x86_64`）外还要认桌面/跨平台构建里
+     * 常见的 `amd64`（= x86_64）与 `armv7`（= armeabi-v7a）：FlClash 这类项目就用
+     * `FlClash-0.9.6-pre.4-android-amd64.apk`，不认的话会被当成「无架构标记」按 universal
+     * 处理 —— 模拟器上排不到最高优先级、列表里也不显示 ABI 标签，甚至和 armv7 包并列。
+     */
     fun abiOf(name: String): String? {
         val value = name.lowercase()
         return when {
             "arm64-v8a" in value || "aarch64" in value || "arm64" in value -> "arm64"
-            "armeabi-v7a" in value || "armeabi" in value -> "armv7"
-            "x86_64" in value -> "x86_64"
+            "armeabi-v7a" in value || "armeabi" in value || "armv7" in value -> "armv7"
+            "x86_64" in value || "x86-64" in value || "amd64" in value || "x64" in value -> "x86_64"
             "x86" in value -> "x86"
             "universal" in value -> "universal"
             else -> null
@@ -113,8 +123,8 @@ object AssetPicker {
         val value = raw.lowercase()
         return when {
             value.contains("arm64") || value.contains("aarch64") -> "arm64"
-            value.contains("armeabi") -> "armv7"
-            value == "x86_64" || value.contains("x86_64") -> "x86_64"
+            value.contains("armeabi") || value == "armv7" || value == "armv7a" -> "armv7"
+            value.contains("x86_64") || value.contains("amd64") || value == "x64" || value == "x86-64" -> "x86_64"
             value.contains("x86") -> "x86"
             else -> null
         }
@@ -129,10 +139,14 @@ object UpdateResolver {
      * 只看 GitHub 勾选会漏掉一大类仓库：它们把预发布版当普通 Release 发，只在版本号上加
      * `-pre`（例如 `v2.4.0-pre`）。漏判的后果是关掉「包含预发布版本」也会把 pre 版推给用户。
      */
-    fun isPrereleaseRelease(release: ReleaseInfo): Boolean =
-        release.prerelease ||
-            VersionMath.isPrerelease(release.tag) ||
-            release.assets.any { VersionMath.isPrerelease(it.name) }
+    fun isPrereleaseRelease(release: ReleaseInfo): Boolean {
+        if (release.prerelease) return true
+        if (VersionMath.isPrerelease(VersionMath.tagVersion(release.tag) ?: release.tag)) return true
+        return release.assets.any { asset ->
+            val version = VersionMath.versionFromName(asset.name) ?: return@any false
+            VersionMath.isPrerelease(version)
+        }
+    }
 
     /**
      * Newest *version* first, publish time only as a tie-breaker. Sorting by `publishedAt` alone
@@ -318,12 +332,16 @@ object UpdateResolver {
      * 顺序是有讲究的：越靠前越精确。`resolveByStemAndAbi` 排在纯架构 / 纯词干之前，
      * 因为「一个仓库两条产品线」时（ani / ani-tv）只有两者合起来才唯一。
      */
-    private fun resolvePinned(assets: List<ReleaseAsset>, pin: AssetPin, tag: String?): ReleaseAsset? =
-        VariantIdentity.resolvePreferredAsset(assets, pin, tag)
+    private fun resolvePinned(assets: List<ReleaseAsset>, pin: AssetPin, tag: String?): ReleaseAsset? {
+        // 旧记录里的 abi 可能是按老规则算出来的空值（比如当时还不认识 amd64 / armv7），
+        // 回退层按文件名当场重算，别让一条过期字段把整个变体匹配链废掉。
+        val abi = pin.abi?.takeIf { it.isNotBlank() } ?: AssetIdentity.abiOf(pin.assetName)
+        return VariantIdentity.resolvePreferredAsset(assets, pin, tag)
             ?: VariantIdentity.resolveBySamePosition(assets, pin.pickedIndex, pin.siblingCount)
-            ?: VariantIdentity.resolveByStemAndAbi(assets, pin.assetName, pin.abi)
-            ?: VariantIdentity.resolveByAbi(assets, pin.abi)
+            ?: VariantIdentity.resolveByStemAndAbi(assets, pin.assetName, abi)
+            ?: VariantIdentity.resolveByAbi(assets, abi)
             ?: VariantIdentity.resolveByStem(assets, pin.assetName)
+    }
 
     /**
      * Whether [asset] from [release] is newer than what the device currently runs.

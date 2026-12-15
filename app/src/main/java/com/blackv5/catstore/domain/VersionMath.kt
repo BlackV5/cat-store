@@ -24,6 +24,16 @@ object VersionMath {
     /** `1080p`、`2k`、`4k`、`240dpi` 这类分辨率/密度标记不是版本。 */
     private val RESOLUTION_NOISE = Regex("""(?i)(\d{3,4}[pPK])|(\d{2,3}\s?dpi)""")
 
+    /**
+     * 平台标记不是版本后缀。`FlClash-0.9.5-android-arm64.apk` 里的 `-android` 以前被
+     * DOTTED 的预发布后缀分支吞掉，版本号解析成 `0.9.5-android`：界面上显示「0.9.5-android」，
+     * 比较时又被当成 `0.9.5` 的预发布（比 0.9.5 小），和已装的 0.9.5 判成「不需要更新」。
+     * 这类词要先当噪声抠掉，剩下的后缀才是真正的预发布标记（`-pre.4`、`-beta.2`）。
+     */
+    private val PLATFORM_NOISE = Regex(
+        """(?i)(?<![a-z0-9])(android|linux|windows|win|macos|osx|darwin|desktop|ios)(?![a-z0-9])""",
+    )
+
     /** `20240101`、`2024-01-01`、`2024.01.01` 是日期戳，把它们从候选里排除。 */
     private val DATE_NOISE = Regex("""(?<!\d)((?:19|20)\d{6}|(?:19|20)\d{2}[-_.]\d{1,2}[-_.]\d{1,2})(?!\d)""")
 
@@ -120,6 +130,7 @@ object VersionMath {
             .replace(ABI_NOISE, " ")
             .replace(RESOLUTION_NOISE, " ")
             .replace(DATE_NOISE, " ")
+            .replace(PLATFORM_NOISE, " ")
         DOTTED.findAll(cleaned).forEach { match ->
             val token = match.groupValues[1] + match.groupValues[2]
             acceptToken(token)?.let { return it }

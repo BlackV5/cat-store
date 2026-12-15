@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.blackv5.catstore.domain.AssetIdentity
 import com.blackv5.catstore.domain.PinState
 import com.blackv5.catstore.domain.ReleaseAsset
@@ -76,6 +77,7 @@ import com.blackv5.catstore.ui.components.SectionTitle
 import com.blackv5.catstore.ui.components.StatusPill
 import com.blackv5.catstore.ui.components.formatBytes
 import com.blackv5.catstore.ui.components.formatDate
+import com.blackv5.catstore.ui.components.markdownPreview
 import com.blackv5.catstore.ui.components.shortDigest
 
 /**
@@ -146,10 +148,7 @@ fun DetailScreen(
                                 viewModel.updateApp(tracked)
                             }
                         } else {
-                            val latest = detail.releases.firstOrNull() ?: return@HeroCard
-                            val asset = latest.assets.firstOrNull { AssetIdentity.abiOf(it.name) != null }
-                                ?: latest.assets.firstOrNull()
-                            if (asset != null) viewModel.installFromDetail(asset, lock = false)
+                            viewModel.installLatestFromDetail()
                         }
                     },
                     onUpdate = { detail.tracked?.let(viewModel::updateApp) },
@@ -201,7 +200,8 @@ fun DetailScreen(
                         release = release,
                         tracked = detail.tracked,
                         isNewest = release.id == detail.releases.first().id,
-                        onInstall = { asset, lock -> viewModel.installFromDetail(asset, lock) },
+                        onInstall = { asset -> viewModel.installFromDetail(asset, lock = false) },
+                        onLock = { asset -> viewModel.lockFromDetail(asset) },
                     )
                 }
             }
@@ -577,7 +577,8 @@ private fun ReleaseSection(
     release: ReleaseInfo,
     tracked: TrackedApp?,
     isNewest: Boolean,
-    onInstall: (ReleaseAsset, Boolean) -> Unit,
+    onInstall: (ReleaseAsset) -> Unit,
+    onLock: (ReleaseAsset) -> Unit,
 ) {
     var expanded by remember(release.id) { mutableStateOf(isNewest) }
     val apks = release.assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
@@ -623,27 +624,29 @@ private fun ReleaseSection(
                 if (expanded) {
                     CatMarkdown(
                         text = release.notes,
-                        modifier = Modifier.padding(top = 10.dp),
+                        modifier = Modifier.padding(top = 12.dp),
                     )
                 } else {
+                    // 预览必须是「纯文本」：直接 take(160) 会把 `##`、`**`、`- ` 这些
+                    // markdown 记号原样显示出来，和展开后的排版完全两个样。
                     Text(
-                        text = release.notes.take(160).replace('\n', ' '),
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = markdownPreview(release.notes, 160),
+                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 8.dp),
+                        modifier = Modifier.padding(top = 10.dp),
                     )
                 }
                 CatTextButton(
-                    text = if (expanded) "收起" else "展开变更说明",
+                    text = if (expanded) "收起变更日志" else "展开变更日志",
                     onClick = { expanded = !expanded },
                     icon = if (expanded) {
                         Icons.Rounded.KeyboardArrowUp
                     } else {
                         Icons.Rounded.KeyboardArrowDown
                     },
-                    modifier = Modifier.padding(top = 2.dp),
+                    modifier = Modifier.padding(top = 4.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -665,8 +668,8 @@ private fun ReleaseSection(
                         asset = asset,
                         pinned = pinKey != null && pinKey == AssetIdentity.stableKey(asset.name),
                         canLock = tracked != null,
-                        onInstall = { onInstall(asset, false) },
-                        onLock = { onInstall(asset, true) },
+                        onInstall = { onInstall(asset) },
+                        onLock = { onLock(asset) },
                     )
                 }
             }
@@ -740,7 +743,7 @@ private fun AssetRow(
             if (canLock) {
                 CatSecondaryIconButton(
                     icon = Icons.Rounded.Lock,
-                    contentDescription = if (pinned) "已锁定，点击重新下载" else "锁定此文件并下载",
+                    contentDescription = if (pinned) "已锁定" else "锁定此文件",
                     onClick = onLock,
                     tint = if (pinned) {
                         MaterialTheme.colorScheme.tertiary

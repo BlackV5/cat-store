@@ -69,6 +69,9 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
     private var checkJob: Job? = null
     private var matchJob: Job? = null
 
+    /** 正在做安装后复查的包名，避免「返回页面刷新」与「安装协程收尾」同时各查一遍。 */
+    private val refreshChecks = mutableSetOf<String>()
+
     init {
         viewModelScope.launch {
             graph.library.apps.collect { apps ->
@@ -669,6 +672,60 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                 payload = graph.downloader.cached(asset, detail.summary.owner, detail.summary.name),
             ),
         )
+    }
+
+    /**
+     * 仓库详情页「安装最新版」：按设备 ABI 挑一个兼容的 APK 再走安装流程。
+     *
+     * 以前是在界面里 `firstOrNull { abiOf(it.name) != null }`：不认 `amd64`/`armv7` 的包里
+     * 挑不到真机对应的那个（x86_64 模拟器上会挑到 arm64 包），也可能挑到非 APK 附件。
+     */
+    fun installLatestFromDetail() {
+        val detail = _state.value.detail ?: return
+        val latest = detail.releases.firstOrNull() ?: return
+        val asset = AssetPicker.pick(latest.assets, graph.deviceAbis)
+        if (asset == null) {
+            postMessage("最新版本没有与本机兼容的 APK")
+            return
+        }
+        installFromDetail(asset, lock = false)
+    }
+
+    /**
+     * 只锁定文件，不下载也不安装。
+     *
+     * 详情页每个 APK 行有两个按钮：下载图标 = 下载并安装，锁图标 = 只锁定这个变体。
+     * 以前两个都走 [installFromDetail]，点「锁定」会直接把几千万字节的包拉下来并弹安装，
+     * 与「锁定只是一个标记」的语义完全不符。
+     */
+    fun lockFromDetail(asset: ReleaseAsset) {
+        val detail = _state.value.detail ?: return
+        val release = detail.releases.firstOrNull { info -> info.assets.any { it.id == asset.id } } ?: return
+        val existing = graph.library.apps.value.firstOrNull {
+            it.owner.equals(detail.summary.owner, true) && it.repo.equals(detail.summary.name, true)
+        }
+        if (existing == null) {
+            postMessage("请先安装或加入应用库，再锁定文件")
+            return
+        }
+        val compatible = release.assets.filter { AssetPicker.isCompatible(it.name, graph.deviceAbis) }
+        val pickedIndex = compatible.indexOfFirst { it.id == asset.id }.coerceAtLeast(0)
+        val pin = VariantIdentity.fingerprint(asset, compatible.size, release.tag, pickedIndex)
+            ?: AssetIdentity.makePin(asset, release.tag)
+        viewModelScope.launch {
+            graph.library.update(existing.packageName) {
+                it.copy(
+                    pin = pin,
+                    pinState = PinState.MATCHED,
+                    lastError = null,
+                )
+            }
+            postMessage("已锁定 ${asset.name}")
+            // 锁定只改「跟随哪个变体」，最新版本与可更新状态要按新锁重新算一次，
+            // 否则详情页的版本行还停在锁定前的结论。
+            val refreshed = graph.library.apps.value.firstOrNull { it.packageName == existing.packageName }
+            if (refreshed != null) runCatching { checkOne(refreshed) }
+        }
     }
 
     fun cancelDownload(key: String) {
@@ -1745,18 +1802,25 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
      * 单独开协程：复查要联网，不能卡住这个应用后续的更新/重装操作。
      */
     private fun refreshAfterInstall(packageName: String) {
+        if (!refreshChecks.add(packageName)) return
         viewModelScope.launch {
-            val app = graph.library.apps.value.firstOrNull { it.packageName == packageName } ?: return@launch
-            if (!app.hasRepo) return@launch
-            // 整库检查正在跑时会覆盖同一批记录，别再叠一个并发请求。
-            if (checkJob?.isActive == true) return@launch
-            Diagnostics.info("INSTALL", "安装完成，复查这一个应用 · ${app.displayName}")
-            runCatching { checkOne(app) }.onFailure { t ->
-                Diagnostics.warn(
-                    "INSTALL",
-                    "安装后复查失败 · ${app.displayName}",
-                    t.message ?: t.javaClass.simpleName,
-                )
+            try {
+                val app = graph.library.apps.value.firstOrNull { it.packageName == packageName } ?: return@launch
+                if (!app.hasRepo) return@launch
+                // 整库检查正在跑时不能直接跳过：跳过就永远不复查，卡片会一直停在「可更新」，
+                // 直到用户手动点一次检查。等它跑完再补这一条（checkOne 幂等，重复查也无害）。
+                checkJob?.join()
+                val latest = graph.library.apps.value.firstOrNull { it.packageName == packageName } ?: return@launch
+                Diagnostics.info("INSTALL", "安装完成，复查这一个应用 · ${latest.displayName}")
+                runCatching { checkOne(latest) }.onFailure { t ->
+                    Diagnostics.warn(
+                        "INSTALL",
+                        "安装后复查失败 · ${latest.displayName}",
+                        t.message ?: t.javaClass.simpleName,
+                    )
+                }
+            } finally {
+                refreshChecks.remove(packageName)
             }
         }
     }
@@ -1832,16 +1896,29 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                 if (!versionChanged && !signatureChanged) return@forEach
 
                 val reconciled = app.reconcileInstalled(local)
-                graph.library.update(app.packageName) {
-                    it.copy(
+                // 系统里的版本已经变了（在 Cat Store 里装完后点了安装完成页的「完成」、
+                // 在别处升级、或进程被回收后安装协程没能收尾），这里必须顺手把「可更新」
+                // 也一起核掉：只改 installedVersion* 的话卡片还挂着「需要更新」，
+                // 要等用户手动检查更新才变 —— 就是「装完了列表还说需要更新」的根因。
+                val latest = VersionMath.pickVersion(app.latestTag, app.latestAssetName)
+                val upToDate = latest != null && local.versionName != null &&
+                    VersionMath.isComparable(latest) && VersionMath.isComparable(local.versionName) &&
+                    VersionMath.compare(local.versionName, latest) >= 0
+                graph.library.update(app.packageName) { current ->
+                    current.copy(
                         installedVersionName = reconciled.installedVersionName,
                         installedVersionCode = reconciled.installedVersionCode,
                         installedTag = reconciled.installedTag,
                         installedPublishedAt = reconciled.installedPublishedAt,
                         installedDigest = reconciled.installedDigest,
                         signatureSha256 = reconciled.signatureSha256,
+                        updateAvailable = if (upToDate) false else current.updateAvailable,
+                        lastError = if (upToDate) null else current.lastError,
                     )
                 }
+                // 版本真的变了：不等用户点检查，静默复查这一个应用，把最新版本/可更新状态
+                // 按网络上的真实 Release 再校准一次。
+                refreshAfterInstall(app.packageName)
             }
         }
     }

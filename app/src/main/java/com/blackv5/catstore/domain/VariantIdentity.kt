@@ -31,6 +31,7 @@ object VariantIdentity {
         "x86_64",
         "x86-64",
         "x64",
+        "amd64",
         "x86",
         "i386",
         "i686",
@@ -65,6 +66,27 @@ object VariantIdentity {
     )
 
     private val VOCABULARY: Set<String> by lazy { ARCH_TOKENS + FLAVOR_TOKENS }
+
+    /**
+     * 预发布标记词：不算产品线词干的一部分。
+     *
+     * `FlClash-0.9.5-android-arm64.apk` 与 `FlClash-0.9.6-pre.4-android-arm64.apk` 只差一个
+     * 预发布段，如果 `pre` 进了词干，两者的词干（`flclashandroid` vs `flclashpreandroid`）就对不上，
+     * 旧版导入时留下的细粒度 pin 在新 pre 版本里会被判成「变体丢失」。
+     */
+    private val PRE_RELEASE_WORDS = setOf(
+        "alpha",
+        "beta",
+        "rc",
+        "pre",
+        "preview",
+        "dev",
+        "nightly",
+        "snapshot",
+        "canary",
+        "milestone",
+        "pr",
+    )
 
     private val VERSION_SEGMENT = Regex("""[-_ ]v?\d+(?:\.\d+)+(?=[-_. ]|$)""", RegexOption.IGNORE_CASE)
 
@@ -160,6 +182,7 @@ object VariantIdentity {
         tokens.forEachIndexed { index, token ->
             if (consumed[index]) return@forEachIndexed
             if (token in VOCABULARY) return@forEachIndexed
+            if (token in PRE_RELEASE_WORDS) return@forEachIndexed
             if (isVersionLikeToken(token)) return@forEachIndexed
             // commit hash（`217fb54f5`）和构建号每版都变，不能进词干，否则词干永远对不上。
             if (isBuildIdLikeToken(token)) return@forEachIndexed

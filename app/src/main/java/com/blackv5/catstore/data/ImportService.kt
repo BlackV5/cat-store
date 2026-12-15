@@ -11,6 +11,7 @@ import com.blackv5.catstore.domain.AssetPicker
 import com.blackv5.catstore.domain.ImportCandidate
 import com.blackv5.catstore.domain.RepoSummary
 import com.blackv5.catstore.domain.TrackedApp
+import com.blackv5.catstore.domain.VariantIdentity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -213,12 +214,19 @@ class ImportService(
                 "关联 $owner/$repo → ${release.tag} · ${asset.name}",
                 "设备 ABI ${deviceAbis.joinToString("/")}\n该版本 APK ${release.assets.count { it.name.endsWith(".apk", true) }} 个",
             )
+            // 导入时就存完整指纹（词元 / glob / 变体串 / 位置），别只存一个 stableKey：
+            // 版本号从 `0.9.5` 变成 `0.9.6-pre.4` 时 stableKey 会把 `-pre.#` 也抹进形状里，
+            // 裸 pin 在第一个预发布版本上就匹配不上，界面报「锁定的文件不存在」、永远查不到更新。
+            val compatible = release.assets.filter { AssetPicker.isCompatible(it.name, deviceAbis) }
+            val pickedIndex = compatible.indexOfFirst { it.id == asset.id }.coerceAtLeast(0)
+            val pin = VariantIdentity.fingerprint(asset, compatible.size, release.tag, pickedIndex)
+                ?: AssetIdentity.makePin(asset, release.tag)
             return@withContext ImportCandidate(
                 summary = summary,
                 tag = release.tag,
                 publishedAt = release.publishedAt,
                 asset = asset,
-                pin = AssetIdentity.makePin(asset, release.tag),
+                pin = pin,
             )
         }
         Diagnostics.warn(
