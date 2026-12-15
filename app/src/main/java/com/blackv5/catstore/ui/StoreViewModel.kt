@@ -1755,6 +1755,17 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                         lastCheckedAt = System.currentTimeMillis(),
                     )
                     graph.library.upsert(updated)
+                    Diagnostics.info(
+                        "INSTALL",
+                        "安装落库 · ${updated.displayName} · ${if (confirmed) "已确认" else "未确认"}",
+                        buildString {
+                            append("系统读回 ${after?.versionName ?: "—"} (versionCode ${after?.versionCode ?: 0}) · 文件内 ${archive.versionName ?: "—"} (versionCode ${archive.versionCode})")
+                            append("\n写入 installedTag=${updated.installedTag ?: "—"} · installedPublishedAt=${updated.installedPublishedAt ?: "—"} · installedDigest=${updated.installedDigest?.take(16) ?: "—"}")
+                            append("\n写入 pin=${updated.pin?.assetName ?: "—"} · pinState=${updated.pinState} · tokens=${updated.pin?.tokens} abi=${updated.pin?.abi ?: "—"} variant=${updated.pin?.variant ?: "—"}")
+                            append("\n写入 latest=${updated.latestTag ?: "—"} · ${updated.latestAssetName ?: "—"} · 展示版本 ${updated.latestVersionName ?: "—"} · updateAvailable=${updated.updateAvailable}")
+                            append("\n锁定请求 lock=${plan.lock} · 同批兼容文件 ${plan.siblingCount} 个 · 选中 #${plan.pickedIndex}")
+                        },
+                    )
                     if (confirmed) {
                         installedPackage = archive.packageName
                         setDownload(plan.key, DownloadView.Done(plan.asset.name))

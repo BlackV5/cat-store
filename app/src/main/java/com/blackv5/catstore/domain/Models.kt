@@ -333,6 +333,8 @@ sealed interface UpdateResolution {
          */
         val siblingCount: Int = 1,
         val pickedIndex: Int = 0,
+        /** 更新判定的完整理由，仅用于故障日志里摊开「为什么判有 / 无更新」。 */
+        val updateReason: String = "",
     ) : UpdateResolution
 
     data class PinMissing(val expectedName: String) : UpdateResolution

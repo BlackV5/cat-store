@@ -177,27 +177,91 @@ object UpdateResolver {
         // 只在出口记一次：解析链有六种结局，逐处埋点容易漏，也可能为同一次解析写下
         // 互相矛盾的记录。日志里这条是排查「为什么提示更新 / 为什么说变体下线」的入口。
         val outcome = resolveOnce(app, releases, deviceAbis, includePrerelease)
-        logResolution(app, outcome)
+        logResolution(app, outcome, releases, deviceAbis, includePrerelease)
         return outcome
     }
 
-    private fun logResolution(app: TrackedApp, resolution: UpdateResolution) {
+    private val STAMP: java.time.format.DateTimeFormatter = java.time.format.DateTimeFormatter
+        .ofPattern("MM-dd HH:mm")
+        .withZone(java.time.ZoneId.systemDefault())
+
+    private fun stamp(at: Long?): String =
+        if (at == null || at <= 0L) "—" else STAMP.format(java.time.Instant.ofEpochMilli(at))
+
+    private fun shortDigest(digest: String?): String {
+        val value = digest?.takeIf { it.isNotBlank() } ?: return "—"
+        return if (value.length > 16) value.take(16) + "…" else value
+    }
+
+    private fun sizeText(bytes: Long): String = when {
+        bytes <= 0L -> "—"
+        bytes >= 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f MB", bytes / 1048576.0)
+        bytes >= 1024L -> String.format(java.util.Locale.US, "%.1f KB", bytes / 1024.0)
+        else -> "$bytes B"
+    }
+
+    private fun abiText(deviceAbis: List<String>): String {
+        if (deviceAbis.isEmpty()) return "—"
+        val canonical = deviceAbis.mapNotNull { AssetPicker.canonicalDeviceAbi(it) }.distinct()
+        val suffix = if (canonical.isNotEmpty()) "（规范 ${canonical.joinToString("/")}）" else ""
+        return deviceAbis.joinToString(", ") + suffix
+    }
+
+    private fun apkCount(release: ReleaseInfo): Int =
+        release.assets.count { it.name.endsWith(".apk", ignoreCase = true) }
+
+    private fun logResolution(
+        app: TrackedApp,
+        resolution: UpdateResolution,
+        releases: List<ReleaseInfo>,
+        deviceAbis: List<String>,
+        includePrerelease: Boolean,
+    ) {
         val who = "${app.displayName}(${app.packageName})"
+        val env = "设备 ABI ${abiText(deviceAbis)} · 包含预发布 ${if (includePrerelease) "开" else "关"} · Release ${releases.size} 个"
         when (resolution) {
             is UpdateResolution.Target -> Diagnostics.info(
                 "RESOLVE",
                 "$who → ${resolution.tag} · ${resolution.asset.name} · " +
                     "${resolution.pinState} · ${if (resolution.isUpdate) "判定有更新" else "判定无需更新"}",
                 buildString {
-                    append("已装 ${app.installedVersionName ?: "—"} (versionCode ${app.installedVersionCode})")
-                    append("\n候选版本 ${VersionMath.pickVersion(resolution.tag, resolution.asset.name) ?: "—"}")
-                    append("\n兼容文件 ${resolution.siblingCount} 个，选中 #${resolution.pickedIndex}")
+                    append(env)
+                    append("\n已装 ${app.installedVersionName ?: "—"} (versionCode ${app.installedVersionCode})")
+                    append("\n  来源 tag ${app.installedTag ?: "—"} · 发布时间 ${stamp(app.installedPublishedAt)} · digest ${shortDigest(app.installedDigest)}")
+                    append("\n  跳过 tag ${app.skippedReleaseTag ?: "—"}")
                     val pin = app.pin
                     if (pin != null) {
+                        val fileAbi = AssetIdentity.abiOf(pin.assetName)
+                        val effectiveAbi = pin.abi?.takeIf { it.isNotBlank() } ?: fileAbi
                         append("\n锁定 ${pin.assetName}")
-                        append("\n  指纹 tokens=${pin.tokens} abi=${pin.abi ?: "—"} variant=${pin.variant ?: "—"}")
+                        append("\n  指纹 tokens=${pin.tokens} abi=${pin.abi ?: "—"}（文件名 ${fileAbi ?: "—"}，生效 ${effectiveAbi ?: "—"}） variant=${pin.variant ?: "—"} glob=${pin.glob ?: "—"}")
+                        append("\n  位置 ${pin.pickedIndex ?: "—"}/${pin.siblingCount ?: "—"} · 回退旧版本 ${if (app.fallbackToOlderReleases) "开" else "关"}")
                     } else {
                         append("\n未锁定，按架构自动选择")
+                    }
+                    append("\n候选 ${resolution.tag} · ${resolution.asset.name} · ${resolution.pinState} · 选中 #${resolution.pickedIndex}/${resolution.siblingCount}")
+                    append("\n  文件名版本 ${VersionMath.versionFromName(resolution.asset.name) ?: "—"} · tag 版本 ${VersionMath.tagVersion(resolution.tag) ?: "—"} · 基础版本 ${VersionMath.baseVersion(VersionMath.pickVersion(resolution.tag, resolution.asset.name)) ?: "—"}")
+                    append("\n  发布 ${stamp(resolution.publishedAt)} · GitHub prerelease=${if (releaseIsPrerelease(releases, resolution.tag)) "是" else "否"} · 综合判定预发布=${if (resolution.prerelease) "是" else "否"}")
+                    append("\n  digest ${shortDigest(resolution.asset.digest)} · 大小 ${sizeText(resolution.asset.size)}")
+                    if (resolution.pinState == PinState.INCOMPATIBLE) {
+                        append("\n  ⚠ 锁定变体仍存在，但本机装不了：文件 abi=${AssetIdentity.abiOf(resolution.asset.name) ?: "—"}，设备 ${abiText(deviceAbis)}")
+                    }
+                    append("\n更新判定 ${if (resolution.isUpdate) "有更新" else "无需更新"} · ${resolution.updateReason.ifBlank { "—" }}")
+                    val release = releases.firstOrNull { VersionMath.tagsEqual(it.tag, resolution.tag) }
+                    val apks = release?.assets?.filter { it.name.endsWith(".apk", ignoreCase = true) }.orEmpty()
+                    if (apks.isNotEmpty()) {
+                        append("\n本版 APK ${apks.size} 个（✓ 兼容本机 · ★ 选中）：")
+                        apks.take(12).forEach { item ->
+                            val fits = AssetPicker.isCompatible(item.name, deviceAbis)
+                            val mark = if (item.name == resolution.asset.name) " ★选中" else ""
+                            append("\n  ${if (fits) "✓" else "✗"} ${item.name} · abi=${AssetIdentity.abiOf(item.name) ?: "通用"} · ${sizeText(item.size)}$mark")
+                        }
+                    }
+                    append("\n近期 Release：")
+                    releases.filter { !it.draft }.sortedWith(NEWEST_FIRST).take(5).forEach { item ->
+                        val isPre = isPrereleaseRelease(item)
+                        val filtered = !includePrerelease && isPre
+                        append("\n  ${item.tag} · 预发布 ${if (isPre) "是" else "否"}${if (item.prerelease) "(GitHub 勾选)" else ""} · ${stamp(item.publishedAt)} · APK ${apkCount(item)} 个${if (filtered) " · 已被预发布过滤" else ""}")
                     }
                 },
             )
@@ -205,19 +269,66 @@ object UpdateResolver {
             is UpdateResolution.PinMissing -> Diagnostics.warn(
                 "RESOLVE",
                 "$who → 锁定文件在整个候选窗口里都找不到",
-                "锁定 ${resolution.expectedName}\n已装 ${app.installedVersionName ?: "—"}\n" +
-                    "回退旧版本 ${if (app.fallbackToOlderReleases) "开启" else "关闭"}",
+                buildString {
+                    append(env)
+                    append("\n锁定 ${resolution.expectedName}")
+                    val pin = app.pin
+                    if (pin != null) {
+                        append("\n  指纹 tokens=${pin.tokens} abi=${pin.abi ?: "—"}（文件名 ${AssetIdentity.abiOf(pin.assetName) ?: "—"}） variant=${pin.variant ?: "—"} glob=${pin.glob ?: "—"}")
+                        append("\n  位置 ${pin.pickedIndex ?: "—"}/${pin.siblingCount ?: "—"}")
+                    }
+                    append("\n已装 ${app.installedVersionName ?: "—"} (versionCode ${app.installedVersionCode}) · 来源 tag ${app.installedTag ?: "—"}")
+                    append("\n回退旧版本 ${if (app.fallbackToOlderReleases) "开启" else "关闭"}")
+                    append("\n近期 Release：")
+                    releases.filter { !it.draft }.sortedWith(NEWEST_FIRST).take(4).forEach { item ->
+                        append("\n  ${item.tag} · 预发布 ${if (isPrereleaseRelease(item)) "是" else "否"} · ${stamp(item.publishedAt)} · APK ${apkCount(item)} 个")
+                        item.assets.filter { it.name.endsWith(".apk", ignoreCase = true) }.take(8).forEach { asset ->
+                            append("\n    ${asset.name} · abi=${AssetIdentity.abiOf(asset.name) ?: "通用"}")
+                        }
+                    }
+                },
             )
 
-            UpdateResolution.NoRelease -> Diagnostics.warn("RESOLVE", "$who → 仓库没有可用 Release")
+            UpdateResolution.NoRelease -> Diagnostics.warn(
+                "RESOLVE",
+                "$who → 仓库没有可用 Release",
+                buildString {
+                    append(env)
+                    append("\n草稿 ${releases.count { it.draft }} 个")
+                    val pre = releases.count { !it.draft && isPrereleaseRelease(it) }
+                    append("\n预发布 $pre 个" + if (!includePrerelease && pre > 0) "（包含预发布已关闭 → 全部被过滤）" else "")
+                    val recent = releases.filter { !it.draft }.sortedWith(NEWEST_FIRST).take(5)
+                    if (recent.isNotEmpty()) {
+                        append("\n近期 Release：")
+                        recent.forEach { item ->
+                            append("\n  ${item.tag} · 预发布 ${if (isPrereleaseRelease(item)) "是" else "否"}（GitHub prerelease=${if (item.prerelease) "是" else "否"}） · ${stamp(item.publishedAt)} · APK ${apkCount(item)} 个")
+                        }
+                    }
+                },
+            )
 
             UpdateResolution.NoCompatibleAsset -> Diagnostics.warn(
                 "RESOLVE",
                 "$who → 最新版本里没有与本机架构兼容的 APK",
-                "设备 ABI 之外的候选都被架构过滤掉了；若锁定的是别的架构，这属于正常结果",
+                buildString {
+                    append(env)
+                    append("\n设备 ABI 之外的候选都被架构过滤掉了；若锁定的是别的架构，这属于正常结果")
+                    releases.filter { !it.draft }.sortedWith(NEWEST_FIRST).take(3).forEach { item ->
+                        append("\n  ${item.tag}（预发布 ${if (isPrereleaseRelease(item)) "是" else "否"}）：")
+                        val apks = item.assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
+                        if (apks.isEmpty()) append("\n    无 APK")
+                        apks.take(8).forEach { asset ->
+                            val fits = AssetPicker.isCompatible(asset.name, deviceAbis)
+                            append("\n    ${asset.name} · abi=${AssetIdentity.abiOf(asset.name) ?: "通用"} · ${if (fits) "兼容" else "不兼容"}")
+                        }
+                    }
+                },
             )
         }
     }
+
+    private fun releaseIsPrerelease(releases: List<ReleaseInfo>, tag: String): Boolean =
+        releases.firstOrNull { VersionMath.tagsEqual(it.tag, tag) }?.let { isPrereleaseRelease(it) } ?: false
 
     private fun resolveOnce(
         app: TrackedApp,
@@ -246,17 +357,20 @@ object UpdateResolver {
             val compatible = apks.filter { AssetPicker.isCompatible(it.name, deviceAbis) }
             if (compatible.isEmpty()) continue
 
+            val releasePre = isPrereleaseRelease(release)
             if (pin == null) {
                 val asset = AssetPicker.pick(compatible, deviceAbis) ?: continue
+                val decision = decideUpdate(app, release.tag, release.publishedAt, releasePre, asset)
                 return UpdateResolution.Target(
                     tag = release.tag,
                     publishedAt = release.publishedAt,
-                    prerelease = isPrereleaseRelease(release),
+                    prerelease = releasePre,
                     asset = asset,
-                    isUpdate = isUpdate(app, release, asset),
+                    isUpdate = decision.isUpdate,
                     pinState = PinState.NONE,
                     siblingCount = compatible.size,
                     pickedIndex = compatible.indexOf(asset),
+                    updateReason = decision.reason,
                 )
             }
 
@@ -273,15 +387,17 @@ object UpdateResolver {
                 resolvePinned(compatible, pin, release.tag)
             }
             if (matched != null) {
+                val decision = decideUpdate(app, release.tag, release.publishedAt, releasePre, matched)
                 return UpdateResolution.Target(
                     tag = release.tag,
                     publishedAt = release.publishedAt,
-                    prerelease = isPrereleaseRelease(release),
+                    prerelease = releasePre,
                     asset = matched,
-                    isUpdate = isUpdate(app, release, matched),
+                    isUpdate = decision.isUpdate,
                     pinState = PinState.MATCHED,
                     siblingCount = compatible.size,
                     pickedIndex = compatible.indexOf(matched),
+                    updateReason = decision.reason,
                 )
             }
 
@@ -291,15 +407,18 @@ object UpdateResolver {
             val outside = resolvePinned(apks, pin, release.tag)
             if (outside != null) {
                 val fits = AssetPicker.isCompatible(outside.name, deviceAbis)
+                val decision = decideUpdate(app, release.tag, release.publishedAt, releasePre, outside)
                 return UpdateResolution.Target(
                     tag = release.tag,
                     publishedAt = release.publishedAt,
-                    prerelease = isPrereleaseRelease(release),
+                    prerelease = releasePre,
                     asset = outside,
-                    isUpdate = fits && isUpdate(app, release, outside),
+                    isUpdate = fits && decision.isUpdate,
                     pinState = if (fits) PinState.MATCHED else PinState.INCOMPATIBLE,
                     siblingCount = if (fits) compatible.size else apks.size,
                     pickedIndex = if (fits) compatible.indexOf(outside).coerceAtLeast(0) else apks.indexOf(outside),
+                    updateReason = if (fits) decision.reason else
+                        "锁定变体 abi=${AssetIdentity.abiOf(outside.name) ?: "—"} 不在本机兼容范围（设备 ${abiText(deviceAbis)}）→ 标记 INCOMPATIBLE，不判定更新",
                 )
             }
 
@@ -307,15 +426,17 @@ object UpdateResolver {
             // 让界面提示「锁定的变体已下线」，用户可以选择重选或解锁跟随最新。
             val fallbackPool = VariantIdentity.filterByPackageFlavor(compatible, app.packageName)
             val auto = AssetPicker.pick(fallbackPool, deviceAbis) ?: continue
+            val decision = decideUpdate(app, release.tag, release.publishedAt, releasePre, auto)
             return UpdateResolution.Target(
                 tag = release.tag,
                 publishedAt = release.publishedAt,
-                prerelease = isPrereleaseRelease(release),
+                prerelease = releasePre,
                 asset = auto,
-                isUpdate = isUpdate(app, release, auto),
+                isUpdate = decision.isUpdate,
                 pinState = PinState.STALE,
                 siblingCount = compatible.size,
                 pickedIndex = compatible.indexOf(auto),
+                updateReason = "锁定指纹未命中任何候选，fail-open 按架构改选 ${auto.name}；${decision.reason}",
             )
         }
 
@@ -362,20 +483,38 @@ object UpdateResolver {
         publishedAt: Long?,
         prerelease: Boolean,
         asset: ReleaseAsset,
-    ): Boolean {
+    ): Boolean = decideUpdate(app, tag, publishedAt, prerelease, asset).isUpdate
+
+    /** 更新判定结果 + 可读理由：故障日志里要看到走的是哪条分支，而不只是有 / 无更新。 */
+    data class UpdateDecision(val isUpdate: Boolean, val reason: String)
+
+    fun decideUpdate(
+        app: TrackedApp,
+        tag: String,
+        publishedAt: Long?,
+        prerelease: Boolean,
+        asset: ReleaseAsset,
+    ): UpdateDecision {
+        fun yes(reason: String) = UpdateDecision(true, reason)
+        fun no(reason: String) = UpdateDecision(false, reason)
+
         // 用户主动跳过的版本：同一 tag 再出现时一律不再提示。
         // 出现比它更新的版本后由 checkOne 清掉跳过标记。
-        if (app.skippedReleaseTag != null && VersionMath.tagsEqual(tag, app.skippedReleaseTag)) return false
+        if (app.skippedReleaseTag != null && VersionMath.tagsEqual(tag, app.skippedReleaseTag)) {
+            return no("候选 tag $tag 已被用户跳过（skippedReleaseTag=${app.skippedReleaseTag}）")
+        }
 
         val neverInstalled = app.installedVersionCode <= 0L &&
             app.installedTag.isNullOrBlank() &&
             app.installedVersionName.isNullOrBlank()
-        if (neverInstalled) return true
+        if (neverInstalled) return yes("本机无安装记录（versionCode/tag/versionName 全空）→ 视为可安装")
 
         // 装的/候选是同一个文件（digest 一致）时，tag 说什么都不算新版本。
         // 这条是「无限更新」的兜底：tag 与文件版本不一致的仓库（OMniDownload）在装完之后
         // 若仍按 tag 比较会一直提示更新，而实际上文件根本没变。
-        if (!digestChanged(app, asset) && app.installedDigest != null && asset.digest != null) return false
+        if (!digestChanged(app, asset) && app.installedDigest != null && asset.digest != null) {
+            return no("候选与已装文件 digest 相同（${shortDigest(asset.digest)}）→ 同一个文件，不算更新")
+        }
 
         // 已安装版本以系统报告的 versionName 为准，tag 只在 versionName 不可用时兜底。
         // 以前把 tag 也塞进 max() 里，等于让「发布者随手写的 tag」参与真实版本比较，
@@ -387,7 +526,7 @@ object UpdateResolver {
         if (candidate != null && current != null) {
             val delta = VersionMath.compare(candidate, current)
             if (delta != 0) {
-                if (delta > 0) return true
+                if (delta > 0) return yes("版本比较 候选 $candidate > 已装 $current")
                 // 候选是预发布、已装 versionName 恰好是它的基础版本号：Flutter 系 APK 的
                 // versionName 不带预发布后缀（FlClash 的 0.9.6-pre.4 装出来仍报 0.9.6，
                 // 只有 versionCode 与 tag 区分 pre 序号）。按 semver 0.9.6 > 0.9.6-pre.4
@@ -396,7 +535,7 @@ object UpdateResolver {
                 if (prerelease && base != null && VersionMath.compare(current, base) == 0) {
                     return installedPrereleaseNewer(app, tag, publishedAt, candidate)
                 }
-                return false
+                return no("版本比较 候选 $candidate < 已装 $current，且已装 versionName 不是候选的基础版本号（或候选非预发布）→ 不算更新")
             }
             // 数字相同：先用构建号（Flutter 的 `2.2.0+5598`）区分同版本的不同构建。
             // 已装 versionName 形如 `2.2.1-217fb54f5` 时，build 号没写进 versionName，而是在
@@ -408,31 +547,64 @@ object UpdateResolver {
                     it > 0L && VersionMath.hasCommitSuffix(app.installedVersionName)
                 }
             if (candidateBuild != null && installedBuild != null) {
-                return candidateBuild > installedBuild
+                return if (candidateBuild > installedBuild) {
+                    yes("版本相同 $candidate，构建号 候选 $candidateBuild > 已装 $installedBuild")
+                } else {
+                    no("版本相同 $candidate，构建号 候选 $candidateBuild ≤ 已装 $installedBuild")
+                }
             }
             // 预发布 Release 与已装版本同号时不算更新，否则打开「包含预发布」会一直提示覆盖。
-            if (prerelease) return false
+            if (prerelease) return no("版本相同 $candidate 且候选是预发布 → 与已装同号，不算更新")
             // 同一个 tag 重新上传了文件：digest 上面已经确认变化，算更新。
-            if (VersionMath.tagsEqual(tag, app.installedTag)) return digestChanged(app, asset)
+            if (VersionMath.tagsEqual(tag, app.installedTag)) {
+                return if (digestChanged(app, asset)) {
+                    yes("版本相同 $candidate、tag 相同 $tag，digest 变化（已装 ${shortDigest(app.installedDigest)} → 候选 ${shortDigest(asset.digest)}）")
+                } else {
+                    no("版本相同 $candidate、tag 相同 $tag，digest 未变化或缺失")
+                }
+            }
             // 走到这里只剩「版本号相同、构建号单边缺失」的情况。
-            // 以前这里只要候选带构建号就返回 true，结果 Flutter 系应用（versionName 是 `2.2.1`、
-            // 文件名是 `2.2.1-217fb54f5+5655`）装完仍然一直提示有新版本。这种情况只在
-            // digest 明确变化（文件确实换了）时才算更新。
-            return digestChanged(app, asset)
+            return if (digestChanged(app, asset)) {
+                yes("版本相同 $candidate、tag 不同（已装来源 ${app.installedTag ?: "—"} → 候选 $tag），digest 变化")
+            } else {
+                no("版本相同 $candidate、tag 不同（已装来源 ${app.installedTag ?: "—"} → 候选 $tag），digest 未变化或缺失")
+            }
         }
 
         if (candidate == null) {
             // 两侧都没有可用版本号：tag 相同就靠 digest，不同再看发布时间。
-            if (VersionMath.tagsEqual(tag, app.installedTag)) return digestChanged(app, asset)
-            if (prerelease && VersionMath.tagsEqual(tag, app.installedVersionName)) return false
+            if (VersionMath.tagsEqual(tag, app.installedTag)) {
+                return if (digestChanged(app, asset)) {
+                    yes("候选版本号解析不出；tag 与已装来源相同 $tag，digest 变化")
+                } else {
+                    no("候选版本号解析不出；tag 与已装来源相同 $tag，digest 未变化或缺失")
+                }
+            }
+            if (prerelease && VersionMath.tagsEqual(tag, app.installedVersionName)) {
+                return no("候选版本号解析不出；预发布 tag $tag 与已装 versionName 相同")
+            }
             val installedAt = app.installedPublishedAt
-            return installedAt == null || (publishedAt != null && publishedAt > installedAt)
+            return if (installedAt == null || (publishedAt != null && publishedAt > installedAt)) {
+                yes("候选版本号解析不出；来源 tag 不同（${app.installedTag ?: "—"} → $tag），发布时间 ${stamp(installedAt)} → ${stamp(publishedAt)}")
+            } else {
+                no("候选版本号解析不出；来源 tag 不同但发布时间 ${stamp(installedAt)} ≥ ${stamp(publishedAt)} 或缺失")
+            }
         }
 
         // 有候选版本但没有可比较的已装版本：先看发布时间，其次看 digest / tag。
         val installedAt = app.installedPublishedAt
-        if (installedAt != null && publishedAt != null) return publishedAt > installedAt
-        return digestChanged(app, asset) || !VersionMath.tagsEqual(tag, app.installedTag)
+        if (installedAt != null && publishedAt != null) {
+            return if (publishedAt > installedAt) {
+                yes("已装版本号不可比较（versionName=${app.installedVersionName ?: "—"}）；发布时间 ${stamp(installedAt)} → ${stamp(publishedAt)}，之后发布")
+            } else {
+                no("已装版本号不可比较；发布时间 ${stamp(installedAt)} ≥ ${stamp(publishedAt)}，不算更新")
+            }
+        }
+        return if (digestChanged(app, asset) || !VersionMath.tagsEqual(tag, app.installedTag)) {
+            yes("已装版本号不可比较；digest 变化或 tag 不同（已装来源 ${app.installedTag ?: "—"} → 候选 $tag）")
+        } else {
+            no("已装版本号不可比较；digest 未变且 tag 相同 $tag")
+        }
     }
 
     /**
@@ -440,7 +612,10 @@ object UpdateResolver {
      *
      * 依据是当初安装的来源（[TrackedApp.installedTag] / 锁定的文件名）：
      * - 来源是同号预发布（`v0.9.6-pre.2`）：比预发布序号，pre.4 更新；
-     * - 来源是正式版（`v0.9.6`）：正式版比同号预发布新，不提示更新（避免把正式版降回 pre）；
+     * - 来源 tag 不可信（只是导入时抄的 versionName 快照）或不是同号预发布，但锁定文件本身
+     *   就是同号预发布时，以锁定文件的版本为准 —— 导入的 FlClash 记录 `installedTag`
+     *   存的是 versionName `0.9.6`，不这样兜底会把 pre.2 → pre.4 永远判否；
+     * - 来源是正式版（`v0.9.6`，且锁定文件不是预发布）：正式版比同号预发布新，不提示更新；
      * - 来源都拿不到：退回安装时间判断，仍拿不到就保守判否 —— 宁可漏一次，也不能循环提示更新。
      */
     private fun installedPrereleaseNewer(
@@ -448,23 +623,58 @@ object UpdateResolver {
         candidateTag: String,
         publishedAt: Long?,
         candidate: String,
-    ): Boolean {
-        val base = VersionMath.baseVersion(candidate) ?: return false
+    ): UpdateDecision {
+        val base = VersionMath.baseVersion(candidate)
+            ?: return UpdateDecision(false, "候选 $candidate 取不到基础版本号 → 保守判否")
         val candidateVersion = VersionMath.tagVersion(candidateTag) ?: candidate
+        val head = "已装 versionName 只剩基础版本 $base、候选 $candidate 是同号预发布 → 改看当初的安装来源"
         val served = VersionMath.tagVersion(app.installedTag)
-        if (served != null) {
-            if (VersionMath.baseVersion(served) != base) return false
-            if (!VersionMath.isPrerelease(served)) return false
-            // 用 tag 版本比而不是文件名版本：FlClash 的 `v0.9.6-pre.3+1` 文件名是
-            // `0.9.6-pre.3.1`，拿文件名版本去比装完之后会一直判有更新。
-            return VersionMath.compare(candidateVersion, served) > 0
-        }
         val pinned = VersionMath.versionFromName(app.pin?.assetName)
-        if (pinned != null && VersionMath.baseVersion(pinned) == base && VersionMath.isPrerelease(pinned)) {
-            return VersionMath.compare(candidateVersion, pinned) > 0
+        val pinIsPre = pinned != null &&
+            VersionMath.baseVersion(pinned) == base &&
+            VersionMath.isPrerelease(pinned)
+
+        if (served != null && VersionMath.baseVersion(served) == base && VersionMath.isPrerelease(served)) {
+            val newer = VersionMath.compare(candidateVersion, served) > 0
+            return UpdateDecision(
+                newer,
+                "$head：来源 tag ${app.installedTag} 为同号预发布 → 比较 tag 版本 $candidateVersion vs $served → ${if (newer) "有更新" else "不算更新"}",
+            )
+        }
+        if (pinIsPre) {
+            val servedNote = when {
+                served == null -> "来源 tag 缺失或不可解析"
+                VersionMath.tagsEqual(app.installedTag, app.installedVersionName) ->
+                    "来源 tag ${app.installedTag} 与 versionName 相同（只是版本号快照，不是真实 Release tag）"
+                else -> "来源 tag ${app.installedTag} 不是同号预发布"
+            }
+            val newer = VersionMath.compare(candidateVersion, pinned) > 0
+            return UpdateDecision(
+                newer,
+                "$head：$servedNote → 改用锁定文件版本 $pinned → 比较 $candidateVersion vs $pinned → ${if (newer) "有更新" else "不算更新"}",
+            )
+        }
+        if (served != null) {
+            if (VersionMath.baseVersion(served) != base) {
+                return UpdateDecision(
+                    false,
+                    "$head：来源 tag ${app.installedTag} 的基础版本与候选不一致，也没有同号预发布锁定文件 → 不算更新",
+                )
+            }
+            return UpdateDecision(
+                false,
+                "$head：来源 tag ${app.installedTag} 是同号正式版，正式版优先于预发布、不降级 → 不算更新",
+            )
         }
         val installedAt = app.installedPublishedAt
-        return installedAt != null && publishedAt != null && publishedAt > installedAt
+        if (installedAt != null && publishedAt != null) {
+            val newer = publishedAt > installedAt
+            return UpdateDecision(
+                newer,
+                "$head：无来源 tag、无同号预发布锁定文件 → 退回发布时间 ${stamp(installedAt)} vs ${stamp(publishedAt)} → ${if (newer) "有更新" else "不算更新"}",
+            )
+        }
+        return UpdateDecision(false, "$head：无来源 tag / 同号预发布锁定文件 / 发布时间 → 保守判否")
     }
 
     /**
