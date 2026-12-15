@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.blackv5.catstore.domain.AssetIdentity
+import com.blackv5.catstore.domain.AssetPicker
 import com.blackv5.catstore.ui.StoreUiState
 import com.blackv5.catstore.ui.StoreViewModel
 
@@ -66,7 +67,7 @@ fun AssetPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                 }
 
                 Text(
-                    text = "锁定后，后续更新只下载这个文件。",
+                    text = "锁定后，后续更新只下载这个文件；标有「不兼容本机」的文件无法在本机安装。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
@@ -126,11 +127,21 @@ fun AssetPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
-                                            AssetIdentity.abiOf(asset.name)?.let { abi ->
+                                            val abi = AssetIdentity.abiOf(asset.name)
+                                            abi?.let {
                                                 StatusPill(
-                                                    text = abi,
+                                                    text = it,
                                                     container = MaterialTheme.colorScheme.surfaceVariant,
                                                     content = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            val fits = abi == null || picker.deviceAbis.isEmpty() ||
+                                                AssetPicker.isCompatible(asset.name, picker.deviceAbis)
+                                            if (!fits) {
+                                                StatusPill(
+                                                    text = "不兼容本机",
+                                                    container = MaterialTheme.colorScheme.errorContainer,
+                                                    content = MaterialTheme.colorScheme.onErrorContainer,
                                                 )
                                             }
                                             if (locked) {

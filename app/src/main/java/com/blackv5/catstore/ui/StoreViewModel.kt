@@ -523,6 +523,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                     owner = app.owner,
                     repo = app.repo,
                     currentKey = app.pin?.effectiveKey(),
+                    deviceAbis = graph.deviceAbis,
                     loading = true,
                 ),
             )
@@ -568,15 +569,19 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         viewModelScope.launch {
             val installed = graph.inspector.installed(picker.packageName)
             // 同批候选文件数与下标一起存下来，作为指纹之外的最后一层回退。
-            // 必须和解析时用的列表一致（只算与本机兼容的文件），否则位置回退会错位。
-            val siblings = release.assets.filter { AssetPicker.isCompatible(it.name, graph.deviceAbis) }
+            // 兼容文件走「设备兼容子集」；用户明确锁了不兼容的包（如 arm64 手机选 amd64）时，
+            // 改用全部 APK 作为兄弟集合 —— 拿原来那套兼容列表算下标会得到 null / 数量对不上。
+            val compatible = release.assets.filter { AssetPicker.isCompatible(it.name, graph.deviceAbis) }
+            val fits = compatible.any { it.id == asset.id }
+            val siblings = if (fits) compatible else release.assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
+            val picked = siblings.indexOfFirst { it.id == asset.id }.takeIf { it >= 0 }
             val pin = VariantIdentity.fingerprint(
                 asset = asset,
                 siblingAssetCount = siblings.size,
                 releaseTag = release.tag,
-                pickedIndex = siblings.indexOfFirst { it.id == asset.id }.takeIf { it >= 0 },
+                pickedIndex = picked,
             ) ?: AssetIdentity.makePin(asset, release.tag).copy(
-                pickedIndex = siblings.indexOfFirst { it.id == asset.id }.takeIf { it >= 0 },
+                pickedIndex = picked,
                 siblingCount = siblings.size,
             )
             graph.library.update(picker.packageName) { current ->
@@ -586,16 +591,19 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                     latestTag = release.tag,
                     latestAssetName = asset.name,
                     latestPublishedAt = release.publishedAt,
-                    pinState = PinState.MATCHED,
+                    pinState = if (fits) PinState.MATCHED else PinState.INCOMPATIBLE,
                     lastError = null,
                     // 锁定到哪个版本就按哪个版本判定，别等下一次检查才显示「可更新」。
-                    updateAvailable = installed != null &&
+                    updateAvailable = fits && installed != null &&
                         UpdateResolver.isUpdate(reconciled, release, asset),
                     lastCheckedAt = System.currentTimeMillis(),
                 )
             }
             _state.update { it.copy(assetPicker = null) }
-            postMessage("已锁定 ${asset.name}")
+            postMessage(
+                if (fits) "已锁定 ${asset.name}"
+                else "已锁定 ${asset.name}（与本机架构不兼容，本机无法安装）",
+            )
         }
     }
 
@@ -709,18 +717,23 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             return
         }
         val compatible = release.assets.filter { AssetPicker.isCompatible(it.name, graph.deviceAbis) }
-        val pickedIndex = compatible.indexOfFirst { it.id == asset.id }.coerceAtLeast(0)
-        val pin = VariantIdentity.fingerprint(asset, compatible.size, release.tag, pickedIndex)
+        val fits = compatible.any { it.id == asset.id }
+        val siblings = if (fits) compatible else release.assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
+        val pickedIndex = siblings.indexOfFirst { it.id == asset.id }.takeIf { it >= 0 }
+        val pin = VariantIdentity.fingerprint(asset, siblings.size, release.tag, pickedIndex)
             ?: AssetIdentity.makePin(asset, release.tag)
         viewModelScope.launch {
             graph.library.update(existing.packageName) {
                 it.copy(
                     pin = pin,
-                    pinState = PinState.MATCHED,
+                    pinState = if (fits) PinState.MATCHED else PinState.INCOMPATIBLE,
                     lastError = null,
                 )
             }
-            postMessage("已锁定 ${asset.name}")
+            postMessage(
+                if (fits) "已锁定 ${asset.name}"
+                else "已锁定 ${asset.name}（与本机架构不兼容，本机无法安装）",
+            )
             // 锁定只改「跟随哪个变体」，最新版本与可更新状态要按新锁重新算一次，
             // 否则详情页的版本行还停在锁定前的结论。
             val refreshed = graph.library.apps.value.firstOrNull { it.packageName == existing.packageName }

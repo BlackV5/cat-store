@@ -100,6 +100,8 @@ data class AssetPickerState(
     val owner: String,
     val repo: String,
     val currentKey: String? = null,
+    /** 本机 ABI，用来在列表里标出装不了的文件（如 arm64 手机上的 amd64 包）。 */
+    val deviceAbis: List<String> = emptyList(),
     val loading: Boolean = true,
     val error: String? = null,
     val releases: List<ReleaseInfo> = emptyList(),
