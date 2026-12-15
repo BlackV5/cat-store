@@ -154,6 +154,17 @@ object VersionMath {
         versionFromName(assetName) ?: tagVersion(tag)
 
     /**
+     * 版本号的「基础部分」：去掉 `-pre.4`、`-beta.2`、`-<commit>` 这类后缀。
+     * 用来识别「已装 versionName 和候选预发布版本同属一个基础版本」的歧义场景。
+     */
+    fun baseVersion(raw: String?): String? {
+        val value = normalize(raw)
+        if (value.isEmpty()) return null
+        val base = value.substringBefore('-')
+        return base.takeIf { isComparable(it) }
+    }
+
+    /**
      * 文件名里的构建号，兼容两种写法：
      * - Flutter 的 `2.2.1+5655`；
      * - 紧跟版本号的 `2.2.1-5655` / `2.2.1_5655`（同时存在的 `-217fb54f5` 这类 commit hash 不会被当成构建号：
@@ -254,6 +265,14 @@ object VersionMath {
     fun displayVersion(apkVersionName: String?, tag: String?, assetName: String?): String? {
         val base = apkVersionName?.takeIf { isVersionLike(it) } ?: return versionLabel(tag, assetName)
         if (base.contains('+') || base.contains('-')) return base
+        // Flutter 系 APK 的 versionName 不带预发布后缀（FlClash 的 0.9.6-pre.4 装出来仍是
+        // 0.9.6），展示时把 tag 里同号的预发布后缀补回来，否则界面上分不出 pre.2 和 pre.4。
+        val fromTag = tagVersion(tag)
+        if (fromTag != null && fromTag != base && isPrerelease(fromTag) &&
+            baseVersion(fromTag) == normalize(base)
+        ) {
+            return fromTag
+        }
         revisionFromName(assetName)?.let { return "$base-$it" }
         val build = buildFromName(assetName) ?: return base
         return "$base+$build"

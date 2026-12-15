@@ -386,7 +386,18 @@ object UpdateResolver {
 
         if (candidate != null && current != null) {
             val delta = VersionMath.compare(candidate, current)
-            if (delta != 0) return delta > 0
+            if (delta != 0) {
+                if (delta > 0) return true
+                // 候选是预发布、已装 versionName 恰好是它的基础版本号：Flutter 系 APK 的
+                // versionName 不带预发布后缀（FlClash 的 0.9.6-pre.4 装出来仍报 0.9.6，
+                // 只有 versionCode 与 tag 区分 pre 序号）。按 semver 0.9.6 > 0.9.6-pre.4
+                // 会永远判成「无需更新」，这里改看当初真正装的那个 Release。
+                val base = VersionMath.baseVersion(candidate)
+                if (prerelease && base != null && VersionMath.compare(current, base) == 0) {
+                    return installedPrereleaseNewer(app, tag, publishedAt, candidate)
+                }
+                return false
+            }
             // 数字相同：先用构建号（Flutter 的 `2.2.0+5598`）区分同版本的不同构建。
             // 已装 versionName 形如 `2.2.1-217fb54f5` 时，build 号没写进 versionName，而是在
             // versionCode 里（PiliPlus 的 +5655 就是 git rev-list 计数）。此时用系统报告的值补齐，
@@ -422,6 +433,38 @@ object UpdateResolver {
         val installedAt = app.installedPublishedAt
         if (installedAt != null && publishedAt != null) return publishedAt > installedAt
         return digestChanged(app, asset) || !VersionMath.tagsEqual(tag, app.installedTag)
+    }
+
+    /**
+     * 已装 versionName 只剩基础版本（`0.9.6`）、候选是同号预发布（`0.9.6-pre.4`）时的补充判定。
+     *
+     * 依据是当初安装的来源（[TrackedApp.installedTag] / 锁定的文件名）：
+     * - 来源是同号预发布（`v0.9.6-pre.2`）：比预发布序号，pre.4 更新；
+     * - 来源是正式版（`v0.9.6`）：正式版比同号预发布新，不提示更新（避免把正式版降回 pre）；
+     * - 来源都拿不到：退回安装时间判断，仍拿不到就保守判否 —— 宁可漏一次，也不能循环提示更新。
+     */
+    private fun installedPrereleaseNewer(
+        app: TrackedApp,
+        candidateTag: String,
+        publishedAt: Long?,
+        candidate: String,
+    ): Boolean {
+        val base = VersionMath.baseVersion(candidate) ?: return false
+        val candidateVersion = VersionMath.tagVersion(candidateTag) ?: candidate
+        val served = VersionMath.tagVersion(app.installedTag)
+        if (served != null) {
+            if (VersionMath.baseVersion(served) != base) return false
+            if (!VersionMath.isPrerelease(served)) return false
+            // 用 tag 版本比而不是文件名版本：FlClash 的 `v0.9.6-pre.3+1` 文件名是
+            // `0.9.6-pre.3.1`，拿文件名版本去比装完之后会一直判有更新。
+            return VersionMath.compare(candidateVersion, served) > 0
+        }
+        val pinned = VersionMath.versionFromName(app.pin?.assetName)
+        if (pinned != null && VersionMath.baseVersion(pinned) == base && VersionMath.isPrerelease(pinned)) {
+            return VersionMath.compare(candidateVersion, pinned) > 0
+        }
+        val installedAt = app.installedPublishedAt
+        return installedAt != null && publishedAt != null && publishedAt > installedAt
     }
 
     /**
