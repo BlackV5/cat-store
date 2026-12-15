@@ -116,8 +116,9 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
 
-    // 毛玻璃：Haze 用 RenderEffect 抓取背后图层做真实模糊（API 31+，低版本自动降级）。
-    implementation("dev.chrisbanes.haze:haze:1.7.2")
+    // 液态玻璃：Backdrop（Kyant0/AndroidLiquidGlass）把背景层录制后用 AGSL 做模糊 + 折射镜片 + 高光描边。
+    // 1.0.6 用 Kotlin 2.3.10 编译（与本工程 2.3.21 兼容），要求 Compose 1.10.3 以上，本工程 BOM 已到 1.11.0。
+    implementation("io.github.kyant0:backdrop:1.0.6")
     // 主题色生成：按种子色生成 Material 3 色阶（与 FlClash / Prism UI 同一套算法）。
     implementation("com.materialkolor:material-color-utilities-android:4.1.1")
 

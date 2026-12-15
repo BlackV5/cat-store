@@ -99,7 +99,6 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
     var addDialog by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<MirrorSetting?>(null) }
     val context = LocalContext.current
-    val settings = state.settings
 
     CatGlassScreen(
         header = { CatTopBar(title = "设置", subtitle = "更新、外观与镜像") },
@@ -131,7 +130,6 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
             CatGroup {
                 CatListRow(
                     title = "主题",
-                    summary = themeSummary(settings),
                     leading = { CatSettingBadge(Icons.Outlined.Palette) },
                     chevron = true,
                     onClick = viewModel::openTheme,

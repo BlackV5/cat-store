@@ -1,12 +1,23 @@
 package com.blackv5.catstore.ui
 
-import com.blackv5.catstore.ui.theme.CatShape
-
 import android.app.Activity
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +44,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Explore
@@ -57,6 +69,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
@@ -71,13 +84,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.blackv5.catstore.domain.DarkStyle
 import com.blackv5.catstore.domain.LiquidGlassMode
 import com.blackv5.catstore.ui.components.AppPickerDialog
+import com.blackv5.catstore.ui.components.CatGlassSnackbar
 import com.blackv5.catstore.ui.components.AssetPickerDialog
 import com.blackv5.catstore.ui.components.LinkRepoDialog
-import com.blackv5.catstore.ui.components.LocalCatHaze
+import com.blackv5.catstore.ui.components.LocalCatBackdrop
 import com.blackv5.catstore.ui.components.LocalLiquidGlass
 import com.blackv5.catstore.ui.components.LocalLiquidGlassUltra
 import com.blackv5.catstore.ui.components.catLiquidGlass
-import com.blackv5.catstore.ui.components.rememberCatHazeState
 import com.blackv5.catstore.ui.screens.AboutScreen
 import com.blackv5.catstore.ui.screens.DetailScreen
 import com.blackv5.catstore.ui.screens.DiagnosticsScreen
@@ -92,13 +105,16 @@ import com.blackv5.catstore.ui.theme.catDockLensColor
 import com.blackv5.catstore.ui.theme.catFloatingBarColor
 import com.blackv5.catstore.ui.theme.isCatDark
 import com.blackv5.catstore.ui.theme.rememberDarkTheme
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlin.math.max
 
 @Composable
 fun CatStoreRoot(viewModel: StoreViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    val hazeState = rememberCatHazeState()
+    // 液态玻璃的采样层：页面内容录进这张 GraphicsLayer，底栏玻璃再取回来做模糊 + 折射。
+    val backdrop = rememberLayerBackdrop()
 
     // 主题跟设置走：跟随系统 / 强制浅色 / 强制深色 / 定时深色。纯黑只在深色下才有意义。
     val darkTheme = rememberDarkTheme(state.settings)
@@ -136,6 +152,16 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
     val liquidGlass = liquidGlassMode != LiquidGlassMode.NONE
     val liquidGlassUltra = liquidGlassMode == LiquidGlassMode.ULTRA
 
+    // 二级界面打开时主页面不销毁、只在下面左移一小段并压暗（iOS push 的层次感），
+    // 这样滚动位置、输入状态、分页位置都不会因为进出二级页丢失。
+    val overlayPresent = state.overlay != null
+    val mainParallax by animateFloatAsState(
+        targetValue = if (overlayPresent) 1f else 0f,
+        animationSpec = tween(360, easing = FastOutSlowInEasing),
+        label = "mainParallax",
+    )
+    val overlayInteraction = remember { MutableInteractionSource() }
+
     CatStoreTheme(
         darkTheme = darkTheme,
         pureBlack = pureBlack,
@@ -156,7 +182,7 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
         }
 
         CompositionLocalProvider(
-            LocalCatHaze provides hazeState,
+            LocalCatBackdrop provides backdrop,
             LocalLiquidGlass provides liquidGlass,
             LocalLiquidGlassUltra provides liquidGlassUltra,
         ) {
@@ -165,46 +191,115 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.background),
             ) {
-                // contentWindowInsets 置空：页面自己处理状态栏/导航栏内边距（顶栏铺到状态栏下面，
-                // 底栏铺到手势条下面），Scaffold 再压一层就会留出空白边。
-                Scaffold(
-                    containerColor = Color.Transparent,
-                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                ) { padding ->
+                // 内容层：主页面 + 二级界面，整层被 layerBackdrop 录制。
+                // 底栏玻璃放在这层之外（下面的兄弟节点），才能读回这张图做模糊与折射。
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .layerBackdrop(backdrop),
+                ) {
+                    // 主页面常驻：二级界面进出时它不销毁，只在下面左移 1/4 并压暗，
+                    // 滚动位置、输入状态、分页位置全部保留。
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(padding),
+                            .graphicsLayer {
+                                translationX = -size.width * 0.25f * mainParallax
+                                val scale = 1f - 0.04f * mainParallax
+                                scaleX = scale
+                                scaleY = scale
+                                alpha = 1f - 0.22f * mainParallax
+                            },
                     ) {
-                        when (val overlay = state.overlay) {
-                            null -> HorizontalPager(
-                                state = pagerState,
-                                modifier = Modifier.fillMaxSize(),
-                                key = { MainTab.entries[it].name },
-                            ) { page ->
-                                when (MainTab.entries[page]) {
-                                    MainTab.Library -> LibraryScreen(state = state, viewModel = viewModel)
-                                    MainTab.Discover -> DiscoverScreen(state = state, viewModel = viewModel)
-                                    MainTab.Settings -> SettingsScreen(state = state, viewModel = viewModel)
+                        // contentWindowInsets 置空：页面自己处理状态栏/导航栏内边距（顶栏铺到状态栏下面，
+                        // 底栏铺到手势条下面），Scaffold 再压一层就会留出空白边。
+                        Scaffold(
+                            containerColor = Color.Transparent,
+                            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                        ) { padding ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(padding),
+                            ) {
+                                HorizontalPager(
+                                    state = pagerState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    key = { MainTab.entries[it].name },
+                                ) { page ->
+                                    when (MainTab.entries[page]) {
+                                        MainTab.Library -> LibraryScreen(state = state, viewModel = viewModel)
+                                        MainTab.Discover -> DiscoverScreen(state = state, viewModel = viewModel)
+                                        MainTab.Settings -> SettingsScreen(state = state, viewModel = viewModel)
+                                    }
                                 }
                             }
-
-                            is Overlay.Repo -> DetailScreen(
-                                state = state,
-                                viewModel = viewModel,
-                                owner = overlay.owner,
-                                repo = overlay.repo,
-                            )
-
-                            Overlay.Import -> ImportScreen(state = state, viewModel = viewModel)
-
-                            Overlay.About -> AboutScreen(state = state, viewModel = viewModel)
-
-                            Overlay.Diagnostics -> DiagnosticsScreen(viewModel = viewModel)
-
-                            Overlay.Theme -> ThemeScreen(state = state, viewModel = viewModel)
                         }
                     }
+
+                    // 二级界面层：AnimatedContent 负责新页推入 / 返回滑出；
+                    // 只做 overlay 自身动画，主页面在外面自己同步退让。
+                    AnimatedContent(
+                        targetState = state.overlay,
+                        transitionSpec = { catOverlayTransition() },
+                        contentKey = { it?.routeKey() ?: "none" },
+                        label = "catOverlay",
+                        modifier = Modifier.fillMaxSize(),
+                    ) { overlay ->
+                        if (overlay != null) {
+                            // 全屏外框吃掉空白处的点击，避免透过二级界面点到下面的主页面。
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clickable(
+                                        interactionSource = overlayInteraction,
+                                        indication = null,
+                                        onClick = {},
+                                    ),
+                            ) {
+                                when (overlay) {
+                                    is Overlay.Repo -> DetailScreen(
+                                        state = state,
+                                        viewModel = viewModel,
+                                        owner = overlay.owner,
+                                        repo = overlay.repo,
+                                    )
+
+                                    Overlay.Import -> ImportScreen(state = state, viewModel = viewModel)
+
+                                    Overlay.About -> AboutScreen(state = state, viewModel = viewModel)
+
+                                    Overlay.Diagnostics -> DiagnosticsScreen(viewModel = viewModel)
+
+                                    Overlay.Theme -> ThemeScreen(state = state, viewModel = viewModel)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 悬浮底栏：玻璃需要采样内容层，所以放在 layerBackdrop 之外的兄弟层。
+                // 进入二级界面时向下滑出并淡出，返回时等旧页快滑走了再滑回来。
+                AnimatedVisibility(
+                    visible = !overlayPresent,
+                    enter = slideInVertically(
+                        animationSpec = tween(320, delayMillis = 220, easing = FastOutSlowInEasing),
+                    ) { height -> height } + fadeIn(
+                        animationSpec = tween(200, delayMillis = 220),
+                    ),
+                    exit = slideOutVertically(
+                        animationSpec = tween(200, easing = FastOutSlowInEasing),
+                    ) { height -> height / 2 } + fadeOut(
+                        animationSpec = tween(160),
+                    ),
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                ) {
+                    CatBottomBar(
+                        selected = state.tab,
+                        onSelect = viewModel::selectTab,
+                        floating = state.settings.floatingBottomBar,
+                        liquidGlass = liquidGlass,
+                    )
                 }
 
                 // 提示条浮在导航之上，否则会被底栏压住。
@@ -217,16 +312,9 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
                             end = 20.dp,
                             bottom = 104.dp + navigationBarHeight,
                         ),
-                )
-
-                if (state.overlay == null) {
-                    CatBottomBar(
-                        selected = state.tab,
-                        onSelect = viewModel::selectTab,
-                        floating = state.settings.floatingBottomBar,
-                        liquidGlass = liquidGlass,
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    )
+                ) { data ->
+                    // 自定义成悬浮液态玻璃胶囊（Backdrop 采样根内容层）。
+                    CatGlassSnackbar(message = data.visuals.message)
                 }
             }
         }
@@ -235,6 +323,43 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
     LinkRepoDialog(state = state, viewModel = viewModel)
     AppPickerDialog(state = state, viewModel = viewModel)
     AssetPickerDialog(state = state, viewModel = viewModel)
+}
+
+/**
+ * 二级界面的转场规格（iOS 导航推入 / 返回）：
+ * - 进入：新页从右侧整屏滑入 + 淡入；主页面在下面同步左移 1/4 屏并压暗（见 mainParallax）；
+ * - 返回：旧页整屏向右滑出 + 淡出，主页面同时滑回原位。
+ * 时长 340~420ms、FastOutSlowInEasing，和系统级页面转场接近；全程没有硬切。
+ */
+private fun AnimatedContentTransitionScope<Overlay?>.catOverlayTransition(): ContentTransform {
+    return if (targetState != null) {
+        // 进入：只有新页在动；null（空内容）直接以 1ms 淡出，不产生多余过渡。
+        (
+            slideInHorizontally(
+                animationSpec = tween(420, easing = FastOutSlowInEasing),
+            ) { width -> width } +
+                fadeIn(animationSpec = tween(200, delayMillis = 80))
+            ).togetherWith(
+            fadeOut(animationSpec = tween(1)),
+        )
+    } else {
+        // 返回：旧页整屏右滑 + 淡出；目标为 null（不渲染内容），主页面在下面同步滑回。
+        fadeIn(animationSpec = tween(1)).togetherWith(
+            slideOutHorizontally(
+                animationSpec = tween(340, easing = FastOutSlowInEasing),
+            ) { width -> width } +
+                fadeOut(animationSpec = tween(260, delayMillis = 80)),
+        )
+    }
+}
+
+/** AnimatedContent 的内容 key：返回主页面（null）与各二级页互不复用组合状态。 */
+private fun Overlay.routeKey(): String = when (this) {
+    is Overlay.Repo -> "repo:$owner/$repo"
+    Overlay.Import -> "import"
+    Overlay.About -> "about"
+    Overlay.Diagnostics -> "diagnostics"
+    Overlay.Theme -> "theme"
 }
 
 private data class DockDestination(
@@ -250,11 +375,12 @@ private val dockDestinations = listOf(
 )
 
 /**
- * 底部导航，对齐 prism_ui `NavigationDock`：
+ * 底部导航，对齐 prism_ui `NavigationDock` + AndroidLiquidGlass 的液态玻璃：
  *
- * - 悬浮（默认）：高度 62dp 的全胶囊，距屏幕左右 21dp，最宽 274dp（3 个入口）；
- *   玻璃开启时是真实模糊 + 高光描边的液态玻璃药丸。选中项下方是一枚会弹性滑动的胶囊镜头
- *   （prism `_Lens`：secondary 的浅/深淡色托盘，玻璃下 85% 不透明）。
+ * - 悬浮（默认）：高度 62dp 的全胶囊，距屏幕左右 21dp，最宽 274dp（3 个入口）。
+ *   玻璃开启时用 `Modifier.catLiquidGlass`（Backdrop）真正把下方页面内容做高斯模糊 + 圆角折射，
+ *   再叠半透明底色和高光描边；选中项下方是一枚会弹性滑动的胶囊镜头
+ *   （prism `_Lens`：secondary 的浅/深淡色托盘，玻璃下压低不透明度让折射透出来）。
  * - 贴底：整条抬升面铺到底部并让出手势条，不使用玻璃。
  *
  * 入口自己用无涟漪点击（`indication = null`）：Material 的 ripple 会按每个入口的矩形
@@ -306,7 +432,9 @@ private fun CatBottomBar(
 
     val gestureBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomMargin = max(21.dp.value, gestureBar.value).dp
-    val capsule = CatShape.pill
+    // 玻璃折射镜片要求「圆角型」形状才能解出圆角半径，用 CircleShape（50% 即胶囊）。
+    val capsule: Shape = CircleShape
+    val backdrop = LocalCatBackdrop.current
 
     Box(
         modifier = modifier
@@ -320,12 +448,14 @@ private fun CatBottomBar(
                 .fillMaxWidth()
                 .height(62.dp)
                 .then(
-                    if (liquidGlass) {
+                    if (liquidGlass && backdrop != null) {
                         Modifier.catLiquidGlass(
+                            backdrop = backdrop,
                             shape = capsule,
-                            shadowElevation = 8.dp,
-                            rimStrength = 1f,
                             blurRadius = 16.dp,
+                            lensHeight = 22.dp,
+                            lensAmount = 28.dp,
+                            shadowElevation = 10.dp,
                         )
                     } else {
                         Modifier
@@ -352,10 +482,11 @@ private fun CatBottomBar(
                     ),
                     label = "dockLens",
                 )
-                val lensShape = CatShape.pill
-                // 选中镜头：玻璃下是 secondary 的浅/深淡色托盘，实色下是悬浮面上的 8% 淡染。
+                val lensShape = CircleShape
+                // 选中镜头：玻璃下是 secondary 的浅/深淡色托盘（压低不透明度，让折射透出来），
+                // 实色下是悬浮面上的 8% 淡染。
                 val lensColor = if (liquidGlass) {
-                    catDockLensColor(scheme)
+                    catDockLensColor(scheme).copy(alpha = 0.55f)
                 } else {
                     catBlend(scheme.onSurface.copy(alpha = 0.08f), catFloatingBarColor())
                 }

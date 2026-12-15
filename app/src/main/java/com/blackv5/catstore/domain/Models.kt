@@ -311,8 +311,9 @@ data class AppSettings(
     val customColors: List<Long> = emptyList(),
     val colorStyle: CatColorStyle = CatColorStyle.VIVID,
     /**
-     * 液态玻璃材质（FlClash LiquidGlassStyle.pill）：悬浮底栏与圆形图标按钮改用 Haze 实时模糊
-     * + 高光描边 + 主色镜头；NONE 退化为实色胶囊，ULTRA 加厚模糊与高光。贴底栏不受影响。
+     * 液态玻璃材质（Backdrop / AndroidLiquidGlass，对齐 prism_ui pill）：悬浮底栏采样页面内容做
+     * 高斯模糊 + 圆角折射镜片 + 高光描边 + 软投影；NONE 退化为实色胶囊，ULTRA 加厚模糊、增强折射并开色散。
+     * 贴底栏不受影响。
      */
     val liquidGlassMode: LiquidGlassMode = LiquidGlassMode.STANDARD,
 )

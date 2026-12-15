@@ -785,10 +785,11 @@ fun CatSecondaryIconButton(
     enabled: Boolean = true,
     tint: Color = MaterialTheme.colorScheme.onSurface,
 ) {
-    val glass = LocalLiquidGlass.current && LocalCatHaze.current != null
+    val glass = LocalLiquidGlass.current
     val shape = CatShape.pill
+    // 顶栏按钮位于被录制的页面内容层内部，不能反向采样 backdrop；用装饰版玻璃（底色 + 高光描边 + 投影）。
     val background = if (glass) {
-        Modifier.catLiquidGlass(shape = shape, shadowElevation = 5.dp, rimStrength = 0.85f)
+        Modifier.catGlassSurface(shape = shape, shadowElevation = 5.dp, rimStrength = 0.85f)
     } else {
         Modifier.background(catBlockColor(), shape)
     }

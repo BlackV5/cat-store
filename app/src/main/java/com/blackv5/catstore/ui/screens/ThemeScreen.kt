@@ -14,7 +14,15 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,7 +38,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.blackv5.catstore.domain.AppSettings
 import com.blackv5.catstore.domain.CatColorStyle
 import com.blackv5.catstore.domain.DarkStyle
 import com.blackv5.catstore.domain.FOLLOW_SYSTEM_COLOR
@@ -44,11 +51,9 @@ import com.blackv5.catstore.ui.components.CatColorSwatch
 import com.blackv5.catstore.ui.components.CatColorSwatchPanel
 import com.blackv5.catstore.ui.components.CatConfirmDialog
 import com.blackv5.catstore.ui.components.CatDivider
-import com.blackv5.catstore.ui.components.CatDropdownMenu
 import com.blackv5.catstore.ui.components.CatGlassScreen
 import com.blackv5.catstore.ui.components.CatGroup
 import com.blackv5.catstore.ui.components.CatListRow
-import com.blackv5.catstore.ui.components.CatMenuItem
 import com.blackv5.catstore.ui.components.CatMenuPill
 import com.blackv5.catstore.ui.components.CatMiniScreen
 import com.blackv5.catstore.ui.components.CatOverlayHeader
@@ -72,6 +77,7 @@ import com.blackv5.catstore.ui.theme.rememberThemeSeed
  * 自定义色板 + 添加）、色彩风格（鲜艳 / 浸染 / 柔和 / 单色）、导航栏与材质
  * （悬浮 / 贴底 + 液态玻璃关闭 / 标准 / 极致）。
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ThemeScreen(state: StoreUiState, viewModel: StoreViewModel) {
     BackHandler { viewModel.closeOverlay() }
@@ -230,26 +236,52 @@ fun ThemeScreen(state: StoreUiState, viewModel: StoreViewModel) {
                     summary = colorStyleSummary(settings.colorStyle),
                     onClick = { colorStyleMenu = true },
                     trailing = {
-                        Box {
+                        // 用 Material 3 的 ExposedDropdownMenuBox 做锚定与定位（库负责贴锚点弹出、
+                        // 空间不足自动向上翻、跟随键盘/窗口变化），不再自己用 Box 叠一个零偏移的菜单。
+                        ExposedDropdownMenuBox(
+                            expanded = colorStyleMenu,
+                            onExpandedChange = { colorStyleMenu = it },
+                        ) {
                             CatMenuPill(
                                 text = colorStyleLabel(settings.colorStyle),
                                 color = MaterialTheme.colorScheme.primary,
                                 expandable = true,
+                                modifier = Modifier.menuAnchor(
+                                    ExposedDropdownMenuAnchorType.PrimaryNotEditable,
+                                ),
                             )
-                            CatDropdownMenu(
+                            ExposedDropdownMenu(
                                 expanded = colorStyleMenu,
                                 onDismissRequest = { colorStyleMenu = false },
-                                title = "色彩风格",
+                                matchAnchorWidth = false,
+                                modifier = Modifier.widthIn(min = 220.dp),
+                                shape = CatShape.xxl,
+                                containerColor = catCardColor(),
+                                tonalElevation = 0.dp,
+                                shadowElevation = 10.dp,
+                                border = null,
                             ) {
                                 CatColorStyle.entries.forEach { style ->
-                                    CatMenuItem(
-                                        text = colorStyleLabel(style),
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = colorStyleLabel(style),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                            )
+                                        },
                                         onClick = {
                                             colorStyleMenu = false
                                             viewModel.setColorStyle(style)
                                         },
-                                        trailing = if (style == settings.colorStyle) {
-                                            { CatMenuPill(text = "当前", color = MaterialTheme.colorScheme.primary) }
+                                        trailingIcon = if (style == settings.colorStyle) {
+                                            {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Check,
+                                                    contentDescription = "当前",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
                                         } else {
                                             null
                                         },
@@ -344,21 +376,6 @@ fun ThemeScreen(state: StoreUiState, viewModel: StoreViewModel) {
             onDismiss = { deletingColor = null },
         )
     }
-}
-
-/** 设置页「主题」行的一句话摘要：当前模式 / 色彩风格 / 底栏形态 / 玻璃档位。 */
-fun themeSummary(settings: AppSettings): String {
-    val glass = when (settings.liquidGlassMode) {
-        LiquidGlassMode.NONE -> "无玻璃"
-        LiquidGlassMode.STANDARD -> "玻璃"
-        LiquidGlassMode.ULTRA -> "玻璃极致"
-    }
-    return listOf(
-        themeModeLabel(settings.themeMode),
-        colorStyleLabel(settings.colorStyle),
-        if (settings.floatingBottomBar) "悬浮底栏" else "贴底底栏",
-        glass,
-    ).joinToString(" · ")
 }
 
 internal fun themeModeLabel(mode: ThemeMode): String = when (mode) {

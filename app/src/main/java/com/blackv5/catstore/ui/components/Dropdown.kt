@@ -167,9 +167,10 @@ fun CatMenuPill(
     text: String,
     color: Color = MaterialTheme.colorScheme.primary,
     expandable: Boolean = false,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .clip(CatShape.pill)
             .background(color.copy(alpha = 0.14f))
             .heightIn(min = 32.dp)
