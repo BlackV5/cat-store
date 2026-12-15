@@ -14,9 +14,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -166,7 +166,7 @@ fun AboutScreen(state: StoreUiState, viewModel: StoreViewModel) {
                             onClick = viewModel::checkSelfUpdate,
                             enabled = update?.checking != true && !upToDate,
                             loading = update?.checking == true,
-                            icon = if (upToDate) Icons.Rounded.CheckCircle else Icons.Rounded.Refresh,
+                            icon = if (upToDate) Icons.Outlined.CheckCircle else Icons.Outlined.Refresh,
                         )
                         if (!htmlUrl.isNullOrBlank()) {
                             CatSecondaryButton(
@@ -200,7 +200,7 @@ fun AboutScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         )
                     }
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
                         contentDescription = "在浏览器打开",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp),
@@ -244,7 +244,7 @@ fun AboutScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         )
                     }
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
                         contentDescription = "在浏览器打开",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp),

@@ -13,10 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -268,7 +268,7 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         CatSecondaryButton(
                             text = "导出清单",
                             onClick = { createManifest.launch("catstore-library.catpack") },
-                            icon = Icons.Rounded.Download,
+                            icon = Icons.Outlined.Download,
                         )
                     }
                 }
@@ -350,7 +350,7 @@ private fun ImportStartCard(
                 CatPrimaryButton(
                     text = if (chosen.isEmpty()) "选择应用" else "重新选择",
                     onClick = onPick,
-                    icon = Icons.Rounded.Add,
+                    icon = Icons.Outlined.Add,
                     loading = importState.installedLoading,
                 )
                 if (chosen.isNotEmpty()) {
@@ -534,7 +534,7 @@ private fun ChosenAppRow(
             )
         }
         IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
-            Icon(Icons.Rounded.Close, contentDescription = "移除", modifier = Modifier.size(16.dp))
+            Icon(Icons.Outlined.Close, contentDescription = "移除", modifier = Modifier.size(16.dp))
         }
     }
 }
@@ -619,7 +619,7 @@ private fun MatchRow(
                         else -> "不关联仓库"
                     },
                     onClick = { menuOpen = true },
-                    icon = Icons.Rounded.Link,
+                    icon = Icons.Outlined.Link,
                     compact = true,
                     dropdown = true,
                 )
@@ -636,7 +636,7 @@ private fun MatchRow(
                     item.candidates.forEachIndexed { index, repo ->
                         CatMenuItem(
                             text = repo.fullName,
-                            icon = Icons.Rounded.Link,
+                            icon = Icons.Outlined.Link,
                             onClick = {
                                 menuOpen = false
                                 onChoose(index)
@@ -652,7 +652,7 @@ private fun MatchRow(
                     CatMenuDivider()
                     CatMenuItem(
                         text = "不关联仓库",
-                        icon = Icons.Rounded.Close,
+                        icon = Icons.Outlined.Close,
                         danger = true,
                         onClick = {
                             menuOpen = false

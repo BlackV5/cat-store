@@ -1,5 +1,7 @@
 package com.blackv5.catstore.ui.components
 
+import com.blackv5.catstore.ui.theme.CatShape
+
 import android.os.Build
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -16,11 +18,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -47,7 +48,7 @@ import com.blackv5.catstore.ui.theme.catCardColor
 import com.blackv5.catstore.ui.theme.catFloatingBarColor
 
 /**
- * 主题设置里的迷你屏幕预览（对齐 FlClash `MiniScreenThumb`）：
+ * 主题设置里的迷你屏幕预览（对齐 FlClash `MiniScreenThumb` / prism_ui 主题页）：
  * 用当前种子色 / 深浅 / 色彩风格画出页面底色、一张卡片、主色按钮与底栏形态，
  * 让用户不用离开设置页就能看出每个选项长什么样。
  */
@@ -65,7 +66,7 @@ fun CatMiniScreen(
     val scheme = remember(seed, dark, style, pureBlack) {
         buildCatColorScheme(seed, dark, style, pureBlack)
     }
-    val shape = RoundedCornerShape(9.dp)
+    val shape = CatShape.all(9.dp)
     val cardColor = if (dark) scheme.surfaceContainer else scheme.surfaceBright
     val barColor = if (dark) scheme.surfaceContainerHigh else scheme.surfaceBright
     val dotIdle = scheme.onSurfaceVariant.copy(alpha = 0.5f)
@@ -226,7 +227,7 @@ fun CatChoiceRow(
         }
         if (selected) {
             Icon(
-                imageVector = Icons.Rounded.CheckCircle,
+                imageVector = Icons.Outlined.CheckCircle,
                 contentDescription = "已选中",
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
@@ -279,7 +280,7 @@ fun CatColorSwatch(
         ) {
             if (selected) {
                 Icon(
-                    imageVector = Icons.Rounded.Check,
+                    imageVector = Icons.Outlined.Check,
                     contentDescription = null,
                     tint = if (color.luminance() < 0.45f) Color.White else Color.Black,
                     modifier = Modifier.size(18.dp),
@@ -307,7 +308,7 @@ fun CatColorSwatchPanel(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = CatShape.all(16.dp),
         color = catCardColor(),
     ) {
         FlowRow(
@@ -338,7 +339,7 @@ fun CatAddColorSwatch(onClick: () -> Unit, modifier: Modifier = Modifier) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Rounded.Add,
+                imageVector = Icons.Outlined.Add,
                 contentDescription = "添加颜色",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),

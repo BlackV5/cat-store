@@ -1,5 +1,7 @@
 package com.blackv5.catstore.ui.components
 
+import com.blackv5.catstore.ui.theme.CatShape
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -14,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -121,7 +122,7 @@ fun CatMarkdown(
                 is MdBlock.Code -> Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(CatShape.all(10.dp))
                         .background(codeBackground)
                         .padding(PaddingValues(horizontal = 12.dp, vertical = 10.dp)),
                 ) {
@@ -147,7 +148,7 @@ fun CatMarkdown(
                         modifier = Modifier
                             .width(3.dp)
                             .fillMaxHeight()
-                            .background(schemes.outlineVariant, RoundedCornerShape(2.dp)),
+                            .background(schemes.outlineVariant, CatShape.all(2.dp)),
                     )
                     Text(
                         text = inline(block.text, linkColor, codeBackground, schemes.onSurface),
@@ -188,7 +189,7 @@ private fun MarkdownTable(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(CatShape.all(10.dp))
             .background(schemes.surfaceVariant.copy(alpha = 0.45f))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),

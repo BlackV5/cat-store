@@ -1,5 +1,7 @@
 package com.blackv5.catstore.ui.components
 
+import com.blackv5.catstore.ui.theme.CatShape
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,18 +15,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CheckboxDefaults
 import com.blackv5.catstore.ui.theme.catBlockColor
-import com.blackv5.catstore.ui.theme.catCardColor
+import com.blackv5.catstore.ui.theme.catFloatingBarColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -59,8 +60,8 @@ fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
 
     Dialog(onDismissRequest = viewModel::closeAppPicker) {
         Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = catCardColor(),
+            shape = CatShape.alert,
+            color = catFloatingBarColor(),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
@@ -82,7 +83,7 @@ fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                         )
                     }
                     CatSecondaryIconButton(
-                        icon = Icons.Rounded.Close,
+                        icon = Icons.Outlined.Close,
                         contentDescription = "关闭",
                         onClick = viewModel::closeAppPicker,
                     )
@@ -95,7 +96,7 @@ fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                     placeholder = "搜索应用名称或包名",
                     singleLine = true,
                     leadingIcon = {
-                        Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                     },
                     trailingIcon = {
                         if (importState.pickerFilter.isNotEmpty()) {
@@ -106,7 +107,7 @@ fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                                     .clickable { viewModel.setPickerFilter("") },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(Icons.Rounded.Close, contentDescription = "清空", modifier = Modifier.size(17.dp))
+                                Icon(Icons.Outlined.Close, contentDescription = "清空", modifier = Modifier.size(17.dp))
                             }
                         }
                     },

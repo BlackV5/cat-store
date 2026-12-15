@@ -16,9 +16,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -80,7 +80,7 @@ fun DiscoverScreen(state: StoreUiState, viewModel: StoreViewModel) {
                     placeholder = "搜索仓库或 owner/repo",
                     singleLine = true,
                     leadingIcon = {
-                        Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(19.dp))
+                        Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(19.dp))
                     },
                     trailingIcon = {
                         if (state.query.isNotEmpty()) {
@@ -92,7 +92,7 @@ fun DiscoverScreen(state: StoreUiState, viewModel: StoreViewModel) {
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    Icons.Rounded.Close,
+                                    Icons.Outlined.Close,
                                     contentDescription = "清空",
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -109,7 +109,7 @@ fun DiscoverScreen(state: StoreUiState, viewModel: StoreViewModel) {
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 CatPrimaryIconButton(
-                    icon = Icons.Rounded.Search,
+                    icon = Icons.Outlined.Search,
                     contentDescription = "搜索",
                     onClick = {
                         focusManager.clearFocus()
@@ -161,7 +161,7 @@ fun DiscoverScreen(state: StoreUiState, viewModel: StoreViewModel) {
         if (!state.searching && state.searchError == null && state.searchResults.isEmpty()) {
             item {
                 EmptyState(
-                    icon = Icons.Rounded.Search,
+                    icon = Icons.Outlined.Search,
                     title = "没有找到仓库",
                     body = "换一个关键词，或直接输入 owner/repo 后前往仓库详情。",
                 )
@@ -204,7 +204,7 @@ private fun RepoCard(repo: RepoSummary, onClick: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Star,
+                        imageVector = Icons.Outlined.Star,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(14.dp),

@@ -1,5 +1,7 @@
 package com.blackv5.catstore.ui.components
 
+import com.blackv5.catstore.ui.theme.CatShape
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,14 +13,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.foundation.shape.RoundedCornerShape
-import com.blackv5.catstore.ui.theme.catCardColor
+import com.blackv5.catstore.ui.theme.catFloatingBarColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -42,8 +43,8 @@ fun LinkRepoDialog(state: StoreUiState, viewModel: StoreViewModel) {
 
     Dialog(onDismissRequest = viewModel::closeLink) {
         Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = catCardColor(),
+            shape = CatShape.alert,
+            color = catFloatingBarColor(),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
@@ -63,7 +64,7 @@ fun LinkRepoDialog(state: StoreUiState, viewModel: StoreViewModel) {
                         )
                     }
                     CatSecondaryIconButton(
-                        icon = Icons.Rounded.Close,
+                        icon = Icons.Outlined.Close,
                         contentDescription = "关闭",
                         onClick = viewModel::closeLink,
                     )
@@ -76,7 +77,7 @@ fun LinkRepoDialog(state: StoreUiState, viewModel: StoreViewModel) {
                     placeholder = "owner/repo 或 GitHub 链接",
                     singleLine = true,
                     leadingIcon = {
-                        Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                     },
                     supportingText = "粘贴 owner/repo 或 GitHub 链接，也可以输入名称检索",
                     isError = error != null,

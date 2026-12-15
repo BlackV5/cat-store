@@ -1,5 +1,7 @@
 package com.blackv5.catstore.ui.components
 
+import com.blackv5.catstore.ui.theme.CatShape
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,9 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -58,7 +59,7 @@ fun CatDropdownMenu(
         onDismissRequest = onDismissRequest,
         modifier = modifier.widthIn(min = minWidth, max = 340.dp),
         offset = offset,
-        shape = RoundedCornerShape(20.dp),
+        shape = CatShape.xxl,
         containerColor = catCardColor(),
         tonalElevation = 0.dp,
         shadowElevation = 12.dp,
@@ -115,7 +116,7 @@ fun CatMenuItem(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 6.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(CatShape.md)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -169,7 +170,7 @@ fun CatMenuPill(
 ) {
     Row(
         modifier = Modifier
-            .clip(CircleShape)
+            .clip(CatShape.pill)
             .background(color.copy(alpha = 0.14f))
             .heightIn(min = 32.dp)
             .padding(start = 12.dp, end = if (expandable) 6.dp else 12.dp),
@@ -183,7 +184,7 @@ fun CatMenuPill(
         )
         if (expandable) {
             Icon(
-                imageVector = Icons.Rounded.KeyboardArrowDown,
+                imageVector = Icons.Outlined.KeyboardArrowDown,
                 contentDescription = null,
                 tint = color.copy(alpha = 0.9f),
                 modifier = Modifier

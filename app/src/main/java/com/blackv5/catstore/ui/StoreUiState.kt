@@ -25,6 +25,7 @@ sealed interface Overlay {
     data object Import : Overlay
     data object About : Overlay
     data object Diagnostics : Overlay
+    data object Theme : Overlay
 }
 
 sealed interface DownloadView {

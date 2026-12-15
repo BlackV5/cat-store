@@ -178,6 +178,11 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         _state.update { it.copy(overlay = Overlay.Diagnostics) }
     }
 
+    /** 设置页的「主题」按钮：进入主题设置页（外观 / 深色风格 / 主题色 / 色彩风格 / 导航栏与材质）。 */
+    fun openTheme() {
+        _state.update { it.copy(overlay = Overlay.Theme) }
+    }
+
     /** 页面内的轻提示（复制、导出结果），和业务提示共用同一条 Snackbar。 */
     fun notify(text: String) = postMessage(text)
 

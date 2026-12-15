@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
@@ -88,21 +87,22 @@ fun Modifier.catHazeSource(): Modifier {
 }
 
 /**
- * 液态玻璃材质（对齐 FlClash `LiquidGlassStyle.pill` 与 iOS 26 的观感）：
+ * 液态玻璃材质（对齐 prism_ui `LiquidGlassStyle.pill` 与 iOS 26 的观感）：
  *
- * 1. 外部柔和投影（黑 8%，大半径，低透明度，避免「脏」）；
- * 2. Haze 高斯模糊 + 低噪点，底色保持高透：浅色是 55% 的 #F4F4F4，深色是 50% 的抬升表面；
- * 3. 细高光描边：顶部亮、底部淡的垂直渐变，模拟玻璃边缘的全反射；
+ * 1. 外部柔和投影（shadow 8%，大半径，低透明度，避免「脏」）；
+ * 2. Haze 高斯模糊 + 低噪点，底色保持高透：浅色是 58% 的 #F4F4F4（0x93F4F4F4），
+ *    深色是 48% 的抬升表面（surfaceContainer 提亮 7 tone，接近 surfaceContainerHigh）；
+ * 3. 细高光描边（hairline 约 0.35）：顶部亮、底部淡的垂直渐变，模拟玻璃边缘的全反射；
  * 4. 顶部内侧一层极淡的镜面高光，让玻璃有厚度而不遮住下方内容。
  *
- * [blurRadius] 默认 20dp：FlClash 的药丸玻璃 hazeBlur 约 15.6，这里略大一点让内容透得更柔；
+ * [blurRadius] 默认 16dp：prism_ui 药丸玻璃的 hazeBlur 是 15.6；
  * [noise] 保留 0.10 的细微颗粒，既不会像之前逐帧闪烁，也避免纯黑的模糊看起来像塑料。
  */
 @Composable
 fun Modifier.catLiquidGlass(
     shape: Shape,
     tintAlpha: Float? = null,
-    blurRadius: Dp = 20.dp,
+    blurRadius: Dp = 16.dp,
     rimStrength: Float = 1f,
     shadowElevation: Dp = 8.dp,
     noise: Float = 0.10f,
@@ -113,9 +113,9 @@ fun Modifier.catLiquidGlass(
     val ultra = LocalLiquidGlassUltra.current
     val card = catCardColor()
     val glassTint = if (dark) {
-        scheme.surfaceContainerHigh.copy(alpha = tintAlpha ?: 0.50f)
+        scheme.surfaceContainerHigh.copy(alpha = tintAlpha ?: 0.48f)
     } else {
-        Color(0xFFF4F4F4).copy(alpha = tintAlpha ?: 0.55f)
+        Color(0xFFF4F4F4).copy(alpha = tintAlpha ?: 0.58f)
     }.let { if (ultra) it.copy(alpha = (it.alpha + 0.07f).coerceAtMost(0.82f)) else it }
     val effectiveBlur = if (ultra) blurRadius * 1.45f else blurRadius
     val effectiveRim = rimStrength * if (ultra) 1.25f else 1f
@@ -146,15 +146,16 @@ fun Modifier.catLiquidGlass(
     } else {
         modifier.background(card.copy(alpha = 0.96f))
     }
-    val rim = if (dark) 0.42f * effectiveRim else 0.72f * effectiveRim
-    val sheen = (if (dark) 0.05f else 0.09f) * if (ultra) 1.5f else 1f
+    // prism_ui 药丸玻璃 hairline = 0.35（浅色）/ rim = 0.35（深色）。
+    val rim = if (dark) 0.36f * effectiveRim else 0.52f * effectiveRim
+    val sheen = (if (dark) 0.04f else 0.07f) * if (ultra) 1.5f else 1f
     return modifier
         .border(
             width = 1.dp,
             brush = Brush.verticalGradient(
                 0f to Color.White.copy(alpha = rim),
-                0.5f to Color.White.copy(alpha = rim * 0.28f),
-                1f to Color.White.copy(alpha = rim * 0.16f),
+                0.5f to Color.White.copy(alpha = rim * 0.22f),
+                1f to Color.White.copy(alpha = rim * 0.12f),
             ),
             shape = shape,
         )

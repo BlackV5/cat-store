@@ -26,13 +26,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -72,6 +73,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.blackv5.catstore.R
+import com.blackv5.catstore.ui.theme.CatShape
 import com.blackv5.catstore.ui.theme.catBlockColor
 import com.blackv5.catstore.ui.theme.catCardColor
 import com.blackv5.catstore.ui.theme.catFloatingBarColor
@@ -84,7 +86,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * FlClash 风格卡片：16dp（AppCorner.md）圆角 + 层级表面（浅色白 / 深色第一档抬升），
+ * prism_ui 风格卡片：16dp 连续圆角（AppCorner.md）+ 层级表面（浅色白 / 深色第一档抬升），
  * 不加描边也不加投影 —— 层级靠底色差区分，页面是灰底、卡片是白面。
  */
 @Composable
@@ -94,7 +96,7 @@ fun CatCard(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = CatShape.md,
         color = catCardColor(),
         tonalElevation = 0.dp,
         content = content,
@@ -121,7 +123,7 @@ fun CatTopBar(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -158,8 +160,8 @@ fun SectionTitle(
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
             modifier = Modifier.weight(1f),
         )
         trailing?.invoke()
@@ -175,7 +177,7 @@ fun CatGroup(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(26.dp))
+            .clip(CatShape.listGroup)
             .background(catCardColor()),
         content = content,
     )
@@ -183,23 +185,26 @@ fun CatGroup(
 
 @Composable
 fun CatSectionHeader(text: String, modifier: Modifier = Modifier) {
+    // prism_ui ListHeader：headline 17/22（600），组距 35dp（顶部 27 + 列表 8dp 间距），
+    // 标题色 onSurfaceVariant 80%，与卡片内 16dp 起始文字对齐。
     Text(
         text = text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 6.dp, top = 12.dp, bottom = 2.dp),
+            .padding(start = 18.dp, top = 27.dp, bottom = 0.dp),
     )
 }
 
 /** 分组内的发丝分隔线：从文字起始位置缩进，不顶到卡片边缘。 */
 @Composable
 fun CatDivider(startIndent: Dp = 16.dp) {
+    // prism_ui Divider：onSurface 14% 发丝线，从行内文字起点缩进。
     HorizontalDivider(
         modifier = Modifier.padding(start = startIndent),
         thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f),
     )
 }
 
@@ -224,12 +229,14 @@ fun CatListRow(
     } else {
         Modifier
     }
+    // prism_ui ListRow：最小 44dp，单行上下 15.5dp、带副标题 10dp，左侧图标槽与标题间距 16dp。
+    val verticalPadding = if (summary == null) 15.5.dp else 10.dp
     Row(
         modifier = modifier
             .fillMaxWidth()
             .then(clickModifier)
-            .heightIn(min = 54.dp)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .heightIn(min = 44.dp)
+            .padding(horizontal = 16.dp, vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
@@ -248,7 +255,7 @@ fun CatListRow(
             if (summary != null) {
                 Text(
                     text = summary,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -257,7 +264,7 @@ fun CatListRow(
             }
         }
         if (trailing != null) {
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -267,7 +274,7 @@ fun CatListRow(
         }
         if (chevron) {
             Icon(
-                imageVector = Icons.Rounded.ChevronRight,
+                imageVector = Icons.Outlined.ChevronRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                 modifier = Modifier.padding(start = 2.dp).size(20.dp),
@@ -284,25 +291,26 @@ fun CatSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val dark = MaterialTheme.colorScheme.isCatDark
+    // prism_ui Switch：52×32 跑道，开 = 主色轨道 + onPrimary 拇指，关 = surfaceContainerHighest
+    // 轨道 + outline 拇指（实心，不描边）。
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
         modifier = modifier,
         enabled = enabled,
         colors = SwitchDefaults.colors(
-            checkedThumbColor = Color.White,
+            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
             checkedTrackColor = MaterialTheme.colorScheme.primary,
             checkedBorderColor = Color.Transparent,
             checkedIconColor = Color.Transparent,
-            uncheckedThumbColor = Color.White,
-            uncheckedTrackColor = MaterialTheme.colorScheme.outlineVariant.copy(
-                alpha = if (dark) 0.55f else 0.95f,
-            ),
+            uncheckedThumbColor = MaterialTheme.colorScheme.outline,
+            uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             uncheckedBorderColor = Color.Transparent,
             uncheckedIconColor = Color.Transparent,
             disabledCheckedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
-            disabledUncheckedTrackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+            disabledUncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f),
+            disabledCheckedThumbColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f),
+            disabledUncheckedThumbColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
         ),
     )
 }
@@ -311,7 +319,7 @@ fun CatSwitch(
 @Composable
 fun CatChevron() {
     Icon(
-        imageVector = Icons.Rounded.ChevronRight,
+        imageVector = Icons.Outlined.ChevronRight,
         contentDescription = null,
         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
         modifier = Modifier.size(20.dp),
@@ -330,7 +338,7 @@ fun CatAvatar(
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(size * 0.30f))
+            .clip(CatShape.all(size * 0.30f))
             .background(Brush.linearGradient(colors)),
         contentAlignment = Alignment.Center,
     ) {
@@ -347,7 +355,7 @@ fun CatAvatar(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(RoundedCornerShape(size * 0.30f)),
+                    .clip(CatShape.all(size * 0.30f)),
             )
         }
     }
@@ -364,7 +372,7 @@ fun CatStoreIcon(
     modifier: Modifier = Modifier,
     size: Dp = 52.dp,
 ) {
-    val shape = RoundedCornerShape(size * 0.30f)
+    val shape = CatShape.all(size * 0.30f)
     Box(
         modifier = modifier
             .size(size)
@@ -421,7 +429,7 @@ fun PackageIcon(
             contentScale = ContentScale.Crop,
             modifier = modifier
                 .size(size)
-                .clip(RoundedCornerShape(size * 0.28f)),
+                .clip(CatShape.all(size * 0.28f)),
         )
     }
 }
@@ -449,7 +457,37 @@ private object PackageIconCache {
     }
 }
 
-/** 危险操作的统一确认框：FlClash 风格的圆角弹窗（28dp），操作按钮用胶囊文字按钮。 */
+/**
+ * 设置项左侧的 30dp 图标徽标（prism_ui ListBadge）：主色 14% 圆角方块 + 主色 18dp 图标，
+ * 让设置页每一行有 iOS 设置式的视觉锚点。
+ */
+@Composable
+fun CatSettingBadge(
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.primary,
+    container: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+) {
+    Box(
+        modifier = modifier
+            .size(30.dp)
+            .clip(CatShape.all(8.dp))
+            .background(container),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+/**
+ * 统一确认框（prism_ui AlertDialog）：34dp 连续圆角、悬浮层底色；普通确认的
+ * 默认操作是主色填充胶囊，危险操作改为错误色文字按钮，取消是次要文字按钮。
+ */
 @Composable
 fun CatConfirmDialog(
     title: String,
@@ -461,8 +499,8 @@ fun CatConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
-        containerColor = catCardColor(),
+        shape = CatShape.alert,
+        containerColor = catFloatingBarColor(),
         title = {
             Text(
                 text = title,
@@ -478,15 +516,15 @@ fun CatConfirmDialog(
             )
         },
         confirmButton = {
-            CatTextButton(
-                text = confirmText,
-                onClick = onConfirm,
-                color = if (destructive) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.primary
-                },
-            )
+            if (destructive) {
+                CatTextButton(
+                    text = confirmText,
+                    onClick = onConfirm,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            } else {
+                CatPrimaryButton(text = confirmText, onClick = onConfirm)
+            }
         },
         dismissButton = {
             CatTextButton(
@@ -519,7 +557,7 @@ fun StatusPill(
 ) {
     Surface(
         modifier = modifier,
-        shape = CircleShape,
+        shape = CatShape.pill,
         color = container,
     ) {
         Text(
@@ -610,7 +648,7 @@ fun EmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Surface(
-            shape = RoundedCornerShape(22.dp),
+            shape = CatShape.all(22.dp),
             color = catBlockColor(),
         ) {
             Icon(
@@ -646,7 +684,8 @@ fun EmptyState(
  * - [CatTextButton]：文字胶囊，仅用于弹窗按钮与行内操作；
  * - 纯图标操作统一用 40dp 圆形按钮，顶栏按钮在液态玻璃开启时自动变成玻璃圆片。
  */
-val CatButtonHeight: Dp = 40.dp
+/** prism_ui TonalButtonSize：bar 44dp、compact 32dp（应用内紧凑按钮取 34dp）。 */
+val CatButtonHeight: Dp = 44.dp
 val CatButtonHeightCompact: Dp = 34.dp
 
 @Composable
@@ -663,7 +702,7 @@ fun CatPrimaryButton(
         onClick = onClick,
         modifier = modifier.height(if (compact) CatButtonHeightCompact else CatButtonHeight),
         enabled = enabled && !loading,
-        shape = CircleShape,
+        shape = CatShape.pill,
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -692,18 +731,14 @@ fun CatSecondaryButton(
         onClick = onClick,
         modifier = modifier.height(if (compact) CatButtonHeightCompact else CatButtonHeight),
         enabled = enabled,
-        shape = CircleShape,
+        shape = CatShape.pill,
         colors = ButtonDefaults.buttonColors(
-            containerColor = catFloatingBarColor(),
+            containerColor = catBlockColor(),
             contentColor = MaterialTheme.colorScheme.onSurface,
-            disabledContainerColor = catFloatingBarColor().copy(alpha = 0.6f),
+            disabledContainerColor = catBlockColor().copy(alpha = 0.6f),
             disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
         ),
         elevation = null,
-        border = BorderStroke(
-            width = 0.75.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (dark) 0.5f else 0.8f),
-        ),
         contentPadding = PaddingValues(horizontal = if (compact) 14.dp else 18.dp),
     ) {
         CatButtonLabel(
@@ -730,7 +765,7 @@ fun CatTextButton(
         onClick = onClick,
         modifier = modifier.height(CatButtonHeightCompact),
         enabled = enabled,
-        shape = CircleShape,
+        shape = CatShape.pill,
         contentPadding = PaddingValues(horizontal = 12.dp),
         colors = ButtonDefaults.textButtonColors(
             contentColor = color,
@@ -751,7 +786,7 @@ fun CatSecondaryIconButton(
     tint: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     val glass = LocalLiquidGlass.current && LocalCatHaze.current != null
-    val shape = CircleShape
+    val shape = CatShape.pill
     val background = if (glass) {
         Modifier.catLiquidGlass(shape = shape, shadowElevation = 5.dp, rimStrength = 0.85f)
     } else {
@@ -785,10 +820,10 @@ fun CatPrimaryIconButton(
     Box(
         modifier = modifier
             .size(CatButtonHeight)
-            .clip(CircleShape)
+            .clip(CatShape.pill)
             .background(
                 MaterialTheme.colorScheme.primary.copy(alpha = if (enabled) 1f else 0.38f),
-                CircleShape,
+                CatShape.pill,
             )
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -835,7 +870,7 @@ private fun CatButtonLabel(
     )
     if (dropdown) {
         Icon(
-            imageVector = Icons.Rounded.KeyboardArrowDown,
+            imageVector = Icons.Outlined.KeyboardArrowDown,
             contentDescription = null,
             tint = dropdownTint,
             modifier = Modifier
@@ -868,7 +903,7 @@ fun CatBanner(
     }
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = CatShape.md,
         color = container,
     ) {
         Row(
@@ -876,7 +911,7 @@ fun CatBanner(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = if (tone == CatBannerTone.Error) Icons.Rounded.ErrorOutline else Icons.Rounded.Info,
+                imageVector = if (tone == CatBannerTone.Error) Icons.Outlined.ErrorOutline else Icons.Outlined.Info,
                 contentDescription = null,
                 tint = content,
                 modifier = Modifier.size(18.dp),
@@ -912,7 +947,7 @@ fun CatOverlayHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CatSecondaryIconButton(
-            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+            icon = Icons.AutoMirrored.Outlined.ArrowBack,
             contentDescription = "返回",
             onClick = onBack,
             modifier = Modifier.size(CatButtonHeight),
@@ -964,7 +999,7 @@ fun CatTextField(
         onValueChange = onValueChange,
         modifier = modifier,
         singleLine = singleLine,
-        shape = RoundedCornerShape(16.dp),
+        shape = CatShape.md,
         label = label?.let { { Text(it) } },
         placeholder = placeholder?.let {
             {
@@ -1026,7 +1061,7 @@ fun CatFilterChip(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
 ) {
-    val shape = CircleShape
+    val shape = CatShape.pill
     val bg = if (selected) MaterialTheme.colorScheme.primary else catCardColor()
     val fg = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
     Row(

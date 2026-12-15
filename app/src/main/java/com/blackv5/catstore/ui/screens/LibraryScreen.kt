@@ -1,5 +1,7 @@
 package com.blackv5.catstore.ui.screens
 
+import com.blackv5.catstore.ui.theme.CatShape
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -17,20 +19,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Restore
-import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -118,7 +119,7 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
             ) {
                 Box {
                     CatSecondaryIconButton(
-                        icon = Icons.Rounded.MoreVert,
+                        icon = Icons.Outlined.MoreVert,
                         contentDescription = "更多操作",
                         onClick = { libraryMenu = true },
                     )
@@ -130,7 +131,7 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                     ) {
                         CatMenuItem(
                             text = "导入应用",
-                            icon = Icons.Rounded.FileDownload,
+                            icon = Icons.Outlined.FileDownload,
                             onClick = {
                                 libraryMenu = false
                                 viewModel.openImport()
@@ -139,7 +140,7 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         CatMenuDivider()
                         CatMenuItem(
                             text = "导出目录",
-                            icon = Icons.Rounded.Upload,
+                            icon = Icons.Outlined.Upload,
                             onClick = {
                                 libraryMenu = false
                                 exportCatalog()
@@ -147,7 +148,7 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         )
                         CatMenuItem(
                             text = "从清单恢复",
-                            icon = Icons.Rounded.Restore,
+                            icon = Icons.Outlined.Restore,
                             onClick = {
                                 libraryMenu = false
                                 openManifest.launch(arrayOf("*/*"))
@@ -156,7 +157,7 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         CatMenuDivider()
                         CatMenuItem(
                             text = "检查更新",
-                            icon = Icons.Rounded.Refresh,
+                            icon = Icons.Outlined.Refresh,
                             enabled = !state.checking,
                             onClick = {
                                 libraryMenu = false
@@ -181,7 +182,7 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
 
             state.library.isEmpty() -> item {
                 EmptyState(
-                    icon = Icons.Rounded.FileDownload,
+                    icon = Icons.Outlined.FileDownload,
                     title = "应用库还是空的",
                     body = "导入本机已安装的应用，或从「发现」里搜索仓库后安装。",
                     action = {
@@ -193,7 +194,7 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                             CatPrimaryButton(
                                 text = "导入应用",
                                 onClick = viewModel::openImport,
-                                icon = Icons.Rounded.FileDownload,
+                                icon = Icons.Outlined.FileDownload,
                                 modifier = Modifier.width(CatEmptyButtonWidth),
                             )
                             CatSecondaryButton(
@@ -204,7 +205,7 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                             CatTextButton(
                                 text = "从清单恢复",
                                 onClick = { openManifest.launch(arrayOf("*/*")) },
-                                icon = Icons.Rounded.Upload,
+                                icon = Icons.Outlined.Upload,
                                 modifier = Modifier.width(CatEmptyButtonWidth),
                             )
                         }
@@ -390,7 +391,7 @@ private fun OverviewCard(
                 },
                 onClick = onCheck,
                 loading = checking,
-                icon = Icons.Rounded.Refresh,
+                icon = Icons.Outlined.Refresh,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -408,7 +409,7 @@ private fun Metric(
     val color = accent ?: MaterialTheme.colorScheme.onSurface
     Column(
         modifier = (if (onClick != null) modifier.clickable(onClick = onClick) else modifier)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(CatShape.all(14.dp))
             .background(catBlockColor())
             .padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -509,7 +510,7 @@ private fun LibraryCard(
                 when (download) {
                     is DownloadView.Running, is DownloadView.Installing -> {
                         IconButton(onClick = onCancel) {
-                            Icon(Icons.Rounded.Close, contentDescription = "取消下载")
+                            Icon(Icons.Outlined.Close, contentDescription = "取消下载")
                         }
                     }
 
@@ -587,7 +588,7 @@ private fun LibraryCard(
                         verticalAlignment = Alignment.Top,
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.ErrorOutline,
+                            imageVector = Icons.Outlined.ErrorOutline,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(16.dp),
@@ -617,7 +618,7 @@ private fun LibraryCard(
             if (error != null && download == null) {
                 Row(modifier = Modifier.padding(top = 8.dp), verticalAlignment = Alignment.Top) {
                     Icon(
-                        imageVector = Icons.Rounded.ErrorOutline,
+                        imageVector = Icons.Outlined.ErrorOutline,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(14.dp).padding(top = 1.dp),
@@ -640,7 +641,7 @@ private fun LibraryCard(
             ) {
                 CatMenuItem(
                     text = "检查更新",
-                    icon = Icons.Rounded.Refresh,
+                    icon = Icons.Outlined.Refresh,
                     onClick = {
                         menuOpen = false
                         onCheck()
@@ -650,7 +651,7 @@ private fun LibraryCard(
                     // 查到新版本之后不必再回卡片找按钮，菜单里直接给下载入口。
                     CatMenuItem(
                         text = "安装更新",
-                        icon = Icons.Rounded.FileDownload,
+                        icon = Icons.Outlined.FileDownload,
                         onClick = {
                             menuOpen = false
                             onUpdate()
@@ -659,7 +660,7 @@ private fun LibraryCard(
                 }
                 CatMenuItem(
                     text = "从本地安装",
-                    icon = Icons.Rounded.FileDownload,
+                    icon = Icons.Outlined.FileDownload,
                     onClick = {
                         menuOpen = false
                         onInstallLocal()
@@ -668,7 +669,7 @@ private fun LibraryCard(
                 CatMenuDivider()
                 CatMenuItem(
                     text = "从应用库移除",
-                    icon = Icons.Rounded.Delete,
+                    icon = Icons.Outlined.Delete,
                     danger = true,
                     onClick = {
                         menuOpen = false
@@ -766,7 +767,7 @@ private fun VersionLine(
                 CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 1.8.dp)
             } else {
                 Icon(
-                    imageVector = Icons.Rounded.Refresh,
+                    imageVector = Icons.Outlined.Refresh,
                     contentDescription = "检查 ${app.displayName} 的更新",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(15.dp),
@@ -789,14 +790,14 @@ private fun LockRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(CatShape.all(12.dp))
             .background(catBlockColor())
             .clickable(onClick = onPickAsset)
             .padding(start = 12.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = if (pin != null) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+            imageVector = if (pin != null) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
             contentDescription = null,
             tint = if (pin != null) {
                 MaterialTheme.colorScheme.primary

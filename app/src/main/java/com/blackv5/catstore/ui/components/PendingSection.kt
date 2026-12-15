@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -131,7 +131,7 @@ fun PendingLinkRow(
                 CatSecondaryButton(
                     text = "关联",
                     onClick = onLink,
-                    icon = Icons.Rounded.Link,
+                    icon = Icons.Outlined.Link,
                     compact = true,
                 )
             }

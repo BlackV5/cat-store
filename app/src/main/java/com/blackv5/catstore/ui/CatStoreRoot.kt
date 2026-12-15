@@ -1,12 +1,17 @@
 package com.blackv5.catstore.ui
 
+import com.blackv5.catstore.ui.theme.CatShape
+
 import android.app.Activity
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,7 +33,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Explore
@@ -53,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -80,7 +85,10 @@ import com.blackv5.catstore.ui.screens.DiscoverScreen
 import com.blackv5.catstore.ui.screens.ImportScreen
 import com.blackv5.catstore.ui.screens.LibraryScreen
 import com.blackv5.catstore.ui.screens.SettingsScreen
+import com.blackv5.catstore.ui.screens.ThemeScreen
 import com.blackv5.catstore.ui.theme.CatStoreTheme
+import com.blackv5.catstore.ui.theme.catBlend
+import com.blackv5.catstore.ui.theme.catDockLensColor
 import com.blackv5.catstore.ui.theme.catFloatingBarColor
 import com.blackv5.catstore.ui.theme.isCatDark
 import com.blackv5.catstore.ui.theme.rememberDarkTheme
@@ -193,6 +201,8 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
                             Overlay.About -> AboutScreen(state = state, viewModel = viewModel)
 
                             Overlay.Diagnostics -> DiagnosticsScreen(viewModel = viewModel)
+
+                            Overlay.Theme -> ThemeScreen(state = state, viewModel = viewModel)
                         }
                     }
                 }
@@ -240,12 +250,16 @@ private val dockDestinations = listOf(
 )
 
 /**
- * 底部导航，对齐 FlClash 的 NavigationDock：
+ * 底部导航，对齐 prism_ui `NavigationDock`：
  *
- * - 悬浮（默认）：高度 62dp 的全胶囊，距屏幕左右 21dp，最宽 274dp（3 个入口），
- *   玻璃开启时是真实模糊 + 高光描边的液态玻璃药丸；选中项下方是一枚会弹性滑动的胶囊镜头。
- *   底栏最后压在滚动内容上方，FlClash 里列表行会从玻璃下面透出来。
- * - 贴底：整条白色/深色抬升面铺到底部并让出手势条，不使用玻璃（与 FlClash 一致）。
+ * - 悬浮（默认）：高度 62dp 的全胶囊，距屏幕左右 21dp，最宽 274dp（3 个入口）；
+ *   玻璃开启时是真实模糊 + 高光描边的液态玻璃药丸。选中项下方是一枚会弹性滑动的胶囊镜头
+ *   （prism `_Lens`：secondary 的浅/深淡色托盘，玻璃下 85% 不透明）。
+ * - 贴底：整条抬升面铺到底部并让出手势条，不使用玻璃。
+ *
+ * 入口自己用无涟漪点击（`indication = null`）：Material 的 ripple 会按每个入口的矩形
+ * 画出一块方形高亮，和胶囊镜头叠在一起就成了「方框 + 椭圆框」两块。prism_ui 的 Dock
+ * 本来就没有 ripple，反馈来自镜头滑动和按压时图标轻微回弹。
  */
 @Composable
 private fun CatBottomBar(
@@ -256,6 +270,7 @@ private fun CatBottomBar(
     modifier: Modifier = Modifier,
 ) {
     val dark = MaterialTheme.colorScheme.isCatDark
+    val scheme = MaterialTheme.colorScheme
     if (!floating) {
         Column(
             modifier = modifier
@@ -265,7 +280,7 @@ private fun CatBottomBar(
         ) {
             HorizontalDivider(
                 thickness = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                color = scheme.onSurface.copy(alpha = 0.14f),
             )
             Row(
                 modifier = Modifier
@@ -275,14 +290,13 @@ private fun CatBottomBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 dockDestinations.forEach { destination ->
-                    val isSelected = selected == destination.tab
                     DockItem(
                         destination = destination,
-                        selected = isSelected,
+                        selected = selected == destination.tab,
+                        onClick = { onSelect(destination.tab) },
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight()
-                            .clickable(role = Role.Tab) { onSelect(destination.tab) },
+                            .fillMaxHeight(),
                     )
                 }
             }
@@ -292,7 +306,7 @@ private fun CatBottomBar(
 
     val gestureBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomMargin = max(21.dp.value, gestureBar.value).dp
-    val capsule = RoundedCornerShape(percent = 50)
+    val capsule = CatShape.pill
 
     Box(
         modifier = modifier
@@ -309,9 +323,9 @@ private fun CatBottomBar(
                     if (liquidGlass) {
                         Modifier.catLiquidGlass(
                             shape = capsule,
-                            shadowElevation = 10.dp,
+                            shadowElevation = 8.dp,
                             rimStrength = 1f,
-                            blurRadius = 22.dp,
+                            blurRadius = 16.dp,
                         )
                     } else {
                         Modifier
@@ -319,8 +333,8 @@ private fun CatBottomBar(
                                 elevation = 8.dp,
                                 shape = capsule,
                                 clip = false,
-                                ambientColor = Color.Black.copy(alpha = if (dark) 0.30f else 0.10f),
-                                spotColor = Color.Black.copy(alpha = if (dark) 0.30f else 0.10f),
+                                ambientColor = Color.Black.copy(alpha = if (dark) 0.24f else 0.08f),
+                                spotColor = Color.Black.copy(alpha = if (dark) 0.24f else 0.08f),
                             )
                             .background(catFloatingBarColor(), capsule)
                     },
@@ -338,8 +352,13 @@ private fun CatBottomBar(
                     ),
                     label = "dockLens",
                 )
-                // 选中镜头：玻璃下是主色薄染 + 高光描边，实色下是浅主色胶囊。
-                val lensShape = RoundedCornerShape(percent = 50)
+                val lensShape = CatShape.pill
+                // 选中镜头：玻璃下是 secondary 的浅/深淡色托盘，实色下是悬浮面上的 8% 淡染。
+                val lensColor = if (liquidGlass) {
+                    catDockLensColor(scheme)
+                } else {
+                    catBlend(scheme.onSurface.copy(alpha = 0.08f), catFloatingBarColor())
+                }
                 Box(
                     modifier = Modifier
                         .offset(x = lensOffset.value)
@@ -347,19 +366,20 @@ private fun CatBottomBar(
                         .fillMaxHeight()
                         .padding(horizontal = 3.dp)
                         .clip(lensShape)
-                        .background(
-                            MaterialTheme.colorScheme.primary.copy(
-                                alpha = if (liquidGlass) (if (dark) 0.24f else 0.15f) else (if (dark) 0.26f else 0.14f),
-                            ),
-                            lensShape,
-                        )
-                        .border(
-                            width = 1.dp,
-                            brush = Brush.verticalGradient(
-                                0f to Color.White.copy(alpha = if (dark) 0.30f else 0.55f),
-                                1f to Color.White.copy(alpha = 0.04f),
-                            ),
-                            shape = lensShape,
+                        .background(lensColor, lensShape)
+                        .then(
+                            if (liquidGlass) {
+                                Modifier.border(
+                                    width = 1.dp,
+                                    brush = Brush.verticalGradient(
+                                        0f to Color.White.copy(alpha = if (dark) 0.18f else 0.42f),
+                                        1f to Color.White.copy(alpha = 0.04f),
+                                    ),
+                                    shape = lensShape,
+                                )
+                            } else {
+                                Modifier
+                            },
                         ),
                 )
                 Row(modifier = Modifier.fillMaxSize()) {
@@ -367,10 +387,10 @@ private fun CatBottomBar(
                         DockItem(
                             destination = destination,
                             selected = selected == destination.tab,
+                            onClick = { onSelect(destination.tab) },
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxHeight()
-                                .clickable(role = Role.Tab) { onSelect(destination.tab) },
+                                .fillMaxHeight(),
                         )
                     }
                 }
@@ -383,15 +403,35 @@ private fun CatBottomBar(
 private fun DockItem(
     destination: DockDestination,
     selected: Boolean,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // 无涟漪点击：Material 默认 ripple 的 bounded 状态层是矩形，会和椭圆镜头叠成两层框。
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+        label = "dockPress",
+    )
     val content = if (selected) {
         MaterialTheme.colorScheme.primary
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
     Column(
-        modifier = modifier,
+        modifier = modifier
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick,
+            )
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .padding(bottom = 1.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -399,7 +439,7 @@ private fun DockItem(
             imageVector = destination.icon,
             contentDescription = destination.label,
             tint = content,
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier.size(28.dp),
         )
         Spacer(modifier = Modifier.height(1.dp))
         Text(
@@ -407,7 +447,7 @@ private fun DockItem(
             color = content,
             fontSize = 10.sp,
             lineHeight = 12.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
         )
     }

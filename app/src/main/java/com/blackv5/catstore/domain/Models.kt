@@ -47,7 +47,7 @@ enum class PinState { NONE, MATCHED, STALE, INCOMPATIBLE, MISSING }
 
 /** 主题色风格（对齐 FlClash `ColorStyle`）：鲜艳保持种子色本身，柔和走 TonalSpot，单色只有明暗。 */
 @Serializable
-enum class CatColorStyle { VIVID, SOFT, MONOCHROME }
+enum class CatColorStyle { VIVID, TINTED, SOFT, MONOCHROME }
 
 /** 液态玻璃档位（对齐 FlClash `LiquidGlassMode`）：关闭 / 标准 / 极致。 */
 @Serializable

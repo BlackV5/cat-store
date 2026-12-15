@@ -11,24 +11,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -184,7 +184,7 @@ fun DetailScreen(
             if (detail.releases.isEmpty()) {
                 item {
                     EmptyState(
-                        icon = Icons.Rounded.Download,
+                        icon = Icons.Outlined.Download,
                         title = "没有 Release",
                         body = "这个仓库还没有发布可供下载的版本。",
                     )
@@ -252,7 +252,7 @@ private fun HeroCard(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Star,
+                            imageVector = Icons.Outlined.Star,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(13.dp),
@@ -272,7 +272,7 @@ private fun HeroCard(
                     }
                 }
                 CatSecondaryIconButton(
-                    icon = Icons.Rounded.MoreVert,
+                    icon = Icons.Outlined.MoreVert,
                     contentDescription = "更多操作",
                     onClick = { menuOpen = true },
                 )
@@ -284,7 +284,7 @@ private fun HeroCard(
                 ) {
                     CatMenuItem(
                         text = "在 GitHub 打开",
-                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        icon = Icons.AutoMirrored.Outlined.OpenInNew,
                         onClick = {
                             menuOpen = false
                             uriHandler.openUri(summary.htmlUrl)
@@ -294,7 +294,7 @@ private fun HeroCard(
                         // 只查这一个应用：整库检查在条目多时会把结论稀释成进度数字。
                         CatMenuItem(
                             text = "检查更新",
-                            icon = Icons.Rounded.Refresh,
+                            icon = Icons.Outlined.Refresh,
                             onClick = {
                                 menuOpen = false
                                 onCheck()
@@ -303,7 +303,7 @@ private fun HeroCard(
                         // 已经下好但还没装成的包，直接本地安装，不再走一次网络请求。
                         CatMenuItem(
                             text = "从本地安装",
-                            icon = Icons.Rounded.FileDownload,
+                            icon = Icons.Outlined.FileDownload,
                             onClick = {
                                 menuOpen = false
                                 onInstallLocal()
@@ -312,7 +312,7 @@ private fun HeroCard(
                         CatMenuDivider()
                         CatMenuItem(
                             text = if (tracked.pin != null) "更换锁定文件" else "选择锁定文件",
-                            icon = if (tracked.pin != null) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                            icon = if (tracked.pin != null) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
                             onClick = {
                                 menuOpen = false
                                 onPickAsset()
@@ -321,7 +321,7 @@ private fun HeroCard(
                         if (tracked.pin != null) {
                             CatMenuItem(
                                 text = "解锁，跟随最新版本",
-                                icon = Icons.Rounded.LockOpen,
+                                icon = Icons.Outlined.LockOpen,
                                 onClick = {
                                     menuOpen = false
                                     onUnlock()
@@ -329,7 +329,7 @@ private fun HeroCard(
                             )
                             CatMenuItem(
                                 text = "变体缺失时回退旧版本",
-                                icon = Icons.Rounded.History,
+                                icon = Icons.Outlined.History,
                                 onClick = {
                                     menuOpen = false
                                     onToggleFallback()
@@ -349,7 +349,7 @@ private fun HeroCard(
                         if (tracked.updateAvailable && tracked.latestTag != null) {
                             CatMenuItem(
                                 text = "跳过 ${tracked.latestTag}",
-                                icon = Icons.Rounded.VisibilityOff,
+                                icon = Icons.Outlined.VisibilityOff,
                                 onClick = {
                                     menuOpen = false
                                     onSkipVersion()
@@ -359,7 +359,7 @@ private fun HeroCard(
                         if (tracked.skippedReleaseTag != null) {
                             CatMenuItem(
                                 text = "恢复提示 ${tracked.skippedReleaseTag}",
-                                icon = Icons.Rounded.Visibility,
+                                icon = Icons.Outlined.Visibility,
                                 onClick = {
                                     menuOpen = false
                                     onClearSkip()
@@ -370,7 +370,7 @@ private fun HeroCard(
                         if (tracked.isInstalled) {
                             CatMenuItem(
                                 text = "卸载应用",
-                                icon = Icons.Rounded.Warning,
+                                icon = Icons.Outlined.Warning,
                                 danger = true,
                                 onClick = {
                                     menuOpen = false
@@ -380,7 +380,7 @@ private fun HeroCard(
                         }
                         CatMenuItem(
                             text = "从应用库移除",
-                            icon = Icons.Rounded.Delete,
+                            icon = Icons.Outlined.Delete,
                             danger = true,
                             onClick = {
                                 menuOpen = false
@@ -448,14 +448,14 @@ private fun HeroCard(
                             text = "更新",
                             onClick = onUpdate,
                             compact = true,
-                            icon = Icons.Rounded.SystemUpdate,
+                            icon = Icons.Outlined.SystemUpdate,
                         )
 
                         else -> CatPrimaryButton(
                             text = "打开",
                             onClick = onPrimary,
                             compact = true,
-                            icon = Icons.AutoMirrored.Rounded.ArrowForward,
+                            icon = Icons.AutoMirrored.Outlined.ArrowForward,
                         )
                     }
                 }
@@ -646,9 +646,9 @@ private fun ReleaseSection(
                     text = if (expanded) "收起变更日志" else "展开变更日志",
                     onClick = { expanded = !expanded },
                     icon = if (expanded) {
-                        Icons.Rounded.KeyboardArrowUp
+                        Icons.Outlined.KeyboardArrowUp
                     } else {
-                        Icons.Rounded.KeyboardArrowDown
+                        Icons.Outlined.KeyboardArrowDown
                     },
                     modifier = Modifier.padding(top = 4.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -721,7 +721,7 @@ private fun AssetRow(
                 }
                 if (pinned) {
                     Icon(
-                        imageVector = Icons.Rounded.Lock,
+                        imageVector = Icons.Outlined.Lock,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(12.dp),
@@ -741,13 +741,13 @@ private fun AssetRow(
             modifier = Modifier.padding(start = 8.dp),
         ) {
             CatSecondaryIconButton(
-                icon = Icons.Rounded.Download,
+                icon = Icons.Outlined.Download,
                 contentDescription = "下载并安装 ${asset.name}",
                 onClick = onInstall,
             )
             if (canLock) {
                 CatSecondaryIconButton(
-                    icon = Icons.Rounded.Lock,
+                    icon = Icons.Outlined.Lock,
                     contentDescription = if (pinned) "已锁定" else "锁定此文件",
                     onClick = onLock,
                     tint = if (pinned) {

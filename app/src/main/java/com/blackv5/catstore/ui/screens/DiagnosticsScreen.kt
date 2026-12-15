@@ -18,8 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -145,7 +145,7 @@ fun DiagnosticsScreen(viewModel: StoreViewModel) {
                                     "catstore-diag-" + stampForName() + ".txt",
                                 )
                             },
-                            icon = Icons.Rounded.Download,
+                            icon = Icons.Outlined.Download,
                             compact = true,
                         )
                         CatSecondaryButton(
@@ -154,7 +154,7 @@ fun DiagnosticsScreen(viewModel: StoreViewModel) {
                                 copyToClipboard(context, Diagnostics.exportText())
                                 viewModel.notify("已复制到剪贴板")
                             },
-                            icon = Icons.Rounded.ContentCopy,
+                            icon = Icons.Outlined.ContentCopy,
                             compact = true,
                         )
                         CatTextButton(

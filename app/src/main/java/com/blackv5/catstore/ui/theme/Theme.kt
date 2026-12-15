@@ -63,6 +63,8 @@ private val dynamicColors = MaterialDynamicColors()
 private const val SURFACE_CHROMA = 3.0
 private const val PAPER_CHROMA = 1.5
 private const val PRIMARY_CONTAINER_CHROMA = 48.0
+private const val TINT_DIVISOR = 6.0
+private const val MAX_TINT_CHROMA = 10.0
 private const val DARK_ON_SURFACE_TONE = 97.0
 private const val DARK_CARD_TONE = 15.0
 private const val DARK_BLOCK_TONE = 21.0
@@ -84,7 +86,8 @@ internal fun buildCatColorScheme(
     val spec = ColorSpec.SpecVersion.SPEC_2021
     val platform = DynamicScheme.Platform.PHONE
     val scheme: DynamicScheme = when (style) {
-        CatColorStyle.VIVID -> SchemeContent(source, dark, 0.0, spec, platform)
+        CatColorStyle.VIVID, CatColorStyle.TINTED ->
+            SchemeContent(source, dark, 0.0, spec, platform)
         CatColorStyle.SOFT -> SchemeTonalSpot(source, dark, 0.0, spec, platform)
         CatColorStyle.MONOCHROME -> SchemeMonochrome(source, dark, 0.0, spec, platform)
     }
@@ -95,16 +98,24 @@ internal fun buildCatColorScheme(
     )
     fun role(color: DynamicColor): Color = Color(color.getArgb(scheme))
 
+    // TINTED（对应 prism_ui ColorStyle.tinted）：表面也带上种子色的色相，chroma 收到
+    // min(种子 chroma / 6, 10)，页面/卡片都泛一层同色。
+    val tintChroma = if (style == CatColorStyle.TINTED) {
+        minOf(source.chroma / TINT_DIVISOR, MAX_TINT_CHROMA)
+    } else {
+        null
+    }
     // 中性角色：色相取角色自己的调色板，chroma 收到 maxChroma，深色下卡片三档用固定 tone。
     fun neutral(color: DynamicColor, maxChroma: Double, darkTone: Double? = null): Color {
         val palette = color.palette.invoke(scheme)
         val tone = if (dark) darkTone ?: color.getTone(scheme) else color.getTone(scheme)
-        return Color(Hct.from(palette.hue, minOf(palette.chroma, maxChroma), tone).toInt())
+        val chroma = tintChroma ?: minOf(palette.chroma, maxChroma)
+        return Color(Hct.from(palette.hue, chroma, tone).toInt())
     }
 
     val primary: Color
     val onPrimary: Color
-    if (style == CatColorStyle.VIVID) {
+    if (style == CatColorStyle.VIVID || style == CatColorStyle.TINTED) {
         val tone = if (dark) {
             (source.tone + DARK_ACCENT_LIFT).coerceIn(MIN_DARK_ACCENT_TONE, MAX_DARK_ACCENT_TONE)
         } else {
@@ -220,77 +231,96 @@ fun rememberThemeSeed(primaryColor: Long): Int {
     }
 }
 
-/** 对齐 Prism UI / iOS Dynamic Type 的字号与行高：顶栏 20/25，正文 15/20，脚注 13/18。 */
+/**
+ * 字号对齐 prism_ui `AppTextStyle`（iOS Dynamic Type 默认档）：
+ * pageTitle 24/30 · title2 22/28 · title3 20/25 · headline 17/22 · body 17/22 ·
+ * subheadline 15/20 · footnote 13/18 · caption1 12/16 · caption2 11/13。
+ * 顶栏标题是 title3（20/25，常规字重），卡片标题用 headline（17/22，600）。
+ */
 private val CatTypography = Typography(
     headlineMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 24.sp,
         lineHeight = 30.sp,
+        letterSpacing = 0.sp,
     ),
     headlineSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
         fontSize = 22.sp,
         lineHeight = 28.sp,
+        letterSpacing = 0.sp,
     ),
     titleLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Normal,
         fontSize = 20.sp,
         lineHeight = 25.sp,
+        letterSpacing = 0.sp,
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 17.sp,
         lineHeight = 22.sp,
+        letterSpacing = 0.sp,
     ),
     titleSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 15.sp,
         lineHeight = 20.sp,
+        letterSpacing = 0.sp,
     ),
     bodyLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
         fontSize = 17.sp,
         lineHeight = 22.sp,
+        letterSpacing = 0.sp,
     ),
     bodyMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
         fontSize = 15.sp,
         lineHeight = 20.sp,
+        letterSpacing = 0.sp,
     ),
     bodySmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
         fontSize = 13.sp,
         lineHeight = 18.sp,
+        letterSpacing = 0.sp,
     ),
     labelLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 15.sp,
         lineHeight = 20.sp,
+        letterSpacing = 0.sp,
     ),
     labelMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.sp,
     ),
     labelSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
+        fontSize = 11.sp,
+        lineHeight = 13.sp,
+        letterSpacing = 0.sp,
     ),
 )
 
-/** 圆角对齐 Prism UI：16 / 20 / 26（分组卡片），胶囊用 CircleShape 单独给。 */
+/**
+ * Material 的 [Shapes] 只收 CornerBasedShape，放不下连续圆角；组件里统一直接用
+ * [CatShape]（CatCard / CatGroup / 按钮 / 弹窗），这里保留同尺寸的圆角给 Material 遗留组件兜底。
+ */
 private val CatShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
@@ -456,6 +486,28 @@ private fun lerpScheme(from: ColorScheme, to: ColorScheme, t: Float): ColorSchem
         surfaceContainerLow = mix(from.surfaceContainerLow, to.surfaceContainerLow),
         surfaceContainerLowest = mix(from.surfaceContainerLowest, to.surfaceContainerLowest),
     )
+}
+
+/**
+ * 悬浮底栏选中镜头（prism_ui `_Lens`）：取 secondary 的色相、压成浅色 90 / 深色 4 的
+ * 淡色托盘，85% 不透明。玻璃开启时它垫在玻璃下面，关闭时是普通悬浮面上的 8% 淡染。
+ */
+/** 把半透明前景叠在不透明底色上（避开 Compose 版本差异的 alphaBlend 扩展）。 */
+fun catBlend(over: Color, under: Color): Color {
+    val a = over.alpha.coerceIn(0f, 1f)
+    return Color(
+        red = over.red * a + under.red * (1f - a),
+        green = over.green * a + under.green * (1f - a),
+        blue = over.blue * a + under.blue * (1f - a),
+        alpha = under.alpha,
+    )
+}
+
+fun catDockLensColor(scheme: ColorScheme): Color {
+    val dark = scheme.isCatDark
+    val secondary = Hct.fromInt(scheme.secondary.toArgb())
+    val tone = if (dark) 4.0 else 90.0
+    return Color(Hct.from(secondary.hue, secondary.chroma, tone).toInt()).copy(alpha = 0.85f)
 }
 
 /**

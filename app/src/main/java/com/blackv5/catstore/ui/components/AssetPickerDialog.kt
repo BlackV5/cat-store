@@ -1,5 +1,7 @@
 package com.blackv5.catstore.ui.components
 
+import com.blackv5.catstore.ui.theme.CatShape
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,16 +13,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.foundation.shape.RoundedCornerShape
 import com.blackv5.catstore.ui.theme.catBlockColor
-import com.blackv5.catstore.ui.theme.catCardColor
+import com.blackv5.catstore.ui.theme.catFloatingBarColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -43,8 +44,8 @@ fun AssetPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
 
     Dialog(onDismissRequest = viewModel::closeAssetPicker) {
         Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = catCardColor(),
+            shape = CatShape.alert,
+            color = catFloatingBarColor(),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
@@ -64,7 +65,7 @@ fun AssetPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                         )
                     }
                     CatSecondaryIconButton(
-                        icon = Icons.Rounded.Close,
+                        icon = Icons.Outlined.Close,
                         contentDescription = "关闭",
                         onClick = viewModel::closeAssetPicker,
                     )
@@ -159,7 +160,7 @@ fun AssetPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                                     }
                                     if (locked) {
                                         Icon(
-                                            imageVector = Icons.Rounded.CheckCircle,
+                                            imageVector = Icons.Outlined.CheckCircle,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(18.dp),
