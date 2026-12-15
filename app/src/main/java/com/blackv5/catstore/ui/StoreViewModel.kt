@@ -528,7 +528,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             try {
                 val includePre = app.includePrerelease || graph.settings.current.includePrerelease
                 val releases = graph.api.releases(app.owner, app.repo)
-                    .filter { !it.draft && (includePre || !it.prerelease) }
+                    .filter { !it.draft && (includePre || !UpdateResolver.isPrereleaseRelease(it)) }
                     .map { release ->
                         release.copy(assets = release.assets.filter { it.name.endsWith(".apk", true) })
                     }
@@ -602,7 +602,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         viewModelScope.launch {
             try {
                 val releases = graph.api.releases(CatStoreInfo.REPO_OWNER, CatStoreInfo.REPO_NAME)
-                    .filter { !it.draft && !it.prerelease }
+                    .filter { !it.draft && !UpdateResolver.isPrereleaseRelease(it) }
                 val latest = releases.maxByOrNull { it.publishedAt ?: 0L }
                 if (latest == null) {
                     _state.update {

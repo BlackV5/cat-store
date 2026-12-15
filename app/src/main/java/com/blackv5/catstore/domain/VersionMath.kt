@@ -280,6 +280,29 @@ object VersionMath {
         return left.isNotEmpty() && left == right
     }
 
+    /**
+     * 预发布标记词：`-pre`、`-pre1`、`-preview`、`-beta.2`、`2.0.0rc1`、`-dev` 这类写法。
+     *
+     * 前后都不能紧挨字母：`express` 里藏着 `pre`，`premium` 开头也是 `pre`，不加边界会误伤；
+     * 但 `2.0.0pre1` / `1.0.0beta2` 这种「版本号后直接跟标记」很常见，必须认，所以只排除字母。
+     */
+    private val PRERELEASE_MARK = Regex(
+        """(?<![a-z])(alpha|beta|rc|pre|preview|canary|nightly|snapshot|dev|milestone)(?![a-z])""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * tag / 文件名里是否带预发布标记（`v2.0.0-pre`、`App-1.4.0-beta.2.apk`）。
+     *
+     * 与 GitHub Release 的 `prerelease` 勾选互补：很多仓库根本不打那个勾，只把 tag 写成
+     * `v2.4.0-pre`，只看勾选的话它会被当成正式版 —— 关掉「包含预发布版本」照样推给用户，
+     * 打开之后又和正式版混在一起分不出来。
+     */
+    fun isPrerelease(raw: String?): Boolean {
+        if (raw.isNullOrBlank()) return false
+        return PRERELEASE_MARK.containsMatchIn(normalize(raw).lowercase())
+    }
+
     private fun acceptToken(raw: String): String? {
         val value = normalize(raw)
         if (value.isEmpty()) return null
@@ -319,20 +342,43 @@ object VersionMath {
                 val left = a.split('.')
                 val right = b.split('.')
                 for (index in 0 until minOf(left.size, right.size)) {
-                    val l = left[index]
-                    val r = right[index]
-                    val lNum = l.toLongOrNull()
-                    val rNum = r.toLongOrNull()
-                    val result = when {
-                        lNum != null && rNum != null -> lNum.compareTo(rNum)
-                        lNum != null -> -1
-                        rNum != null -> 1
-                        else -> l.compareTo(r)
-                    }
+                    val result = comparePreToken(left[index], right[index])
                     if (result != 0) return result
                 }
                 left.size.compareTo(right.size)
             }
         }
+    }
+
+    /** `pre2` / `rc10` 这类「前缀 + 数字」的令牌。 */
+    private val PRE_TOKEN = Regex("""^([a-z]*)(\d*)$""")
+
+    /**
+     * 单个预发布令牌的比较。纯数字按数值比、纯字母按字典序比（保持 semver 的
+     * 「数字 < 字母」）；混合的 `pre9` / `pre10` 必须把前缀和数字拆开比 ——
+     * 否则按字符串序 `pre10 < pre9`，带 pre 后缀的更新在 pre9 之后就永远收不到了。
+     */
+    private fun comparePreToken(l: String, r: String): Int {
+        val lNum = l.toLongOrNull()
+        val rNum = r.toLongOrNull()
+        if (lNum != null && rNum != null) return lNum.compareTo(rNum)
+        if (lNum != null) return -1
+        if (rNum != null) return 1
+        val lMatch = PRE_TOKEN.matchEntire(l)
+        val rMatch = PRE_TOKEN.matchEntire(r)
+        if (lMatch != null && rMatch != null) {
+            val lPrefix = lMatch.groupValues[1]
+            val rPrefix = rMatch.groupValues[1]
+            if (lPrefix != rPrefix) return lPrefix.compareTo(rPrefix)
+            val lTail = lMatch.groupValues[2]
+            val rTail = rMatch.groupValues[2]
+            return when {
+                lTail == rTail -> 0
+                lTail.isEmpty() -> -1
+                rTail.isEmpty() -> 1
+                else -> lTail.toLong().compareTo(rTail.toLong())
+            }
+        }
+        return l.compareTo(r)
     }
 }

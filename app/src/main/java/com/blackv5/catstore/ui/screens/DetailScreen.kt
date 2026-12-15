@@ -50,6 +50,7 @@ import com.blackv5.catstore.domain.PinState
 import com.blackv5.catstore.domain.ReleaseAsset
 import com.blackv5.catstore.domain.ReleaseInfo
 import com.blackv5.catstore.domain.TrackedApp
+import com.blackv5.catstore.domain.UpdateResolver
 import com.blackv5.catstore.ui.DownloadView
 import com.blackv5.catstore.ui.RepoDetailState
 import com.blackv5.catstore.ui.StoreUiState
@@ -593,7 +594,7 @@ private fun ReleaseSection(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                if (release.prerelease) {
+                if (UpdateResolver.isPrereleaseRelease(release)) {
                     StatusPill(
                         text = "预发布",
                         container = MaterialTheme.colorScheme.tertiaryContainer,

@@ -123,6 +123,18 @@ object AssetPicker {
 
 object UpdateResolver {
     /**
+     * 这个 Release 算不算预发布：GitHub 上勾了 `prerelease`，**或者** tag / 文件名带
+     * `-pre`、`-beta`、`-rc`、`-alpha` 这类后缀。
+     *
+     * 只看 GitHub 勾选会漏掉一大类仓库：它们把预发布版当普通 Release 发，只在版本号上加
+     * `-pre`（例如 `v2.4.0-pre`）。漏判的后果是关掉「包含预发布版本」也会把 pre 版推给用户。
+     */
+    fun isPrereleaseRelease(release: ReleaseInfo): Boolean =
+        release.prerelease ||
+            VersionMath.isPrerelease(release.tag) ||
+            release.assets.any { VersionMath.isPrerelease(it.name) }
+
+    /**
      * Newest *version* first, publish time only as a tie-breaker. Sorting by `publishedAt` alone
      * breaks on backported patch releases: an older tag published later would win, and the app
      * would keep downloading the file the user already has.
@@ -202,7 +214,7 @@ object UpdateResolver {
         val usable = releases
             .asSequence()
             .filter { !it.draft }
-            .filter { includePrerelease || !it.prerelease }
+            .filter { includePrerelease || !isPrereleaseRelease(it) }
             .sortedWith(NEWEST_FIRST)
             .toList()
 
@@ -225,7 +237,7 @@ object UpdateResolver {
                 return UpdateResolution.Target(
                     tag = release.tag,
                     publishedAt = release.publishedAt,
-                    prerelease = release.prerelease,
+                    prerelease = isPrereleaseRelease(release),
                     asset = asset,
                     isUpdate = isUpdate(app, release, asset),
                     pinState = PinState.NONE,
@@ -250,7 +262,7 @@ object UpdateResolver {
                 return UpdateResolution.Target(
                     tag = release.tag,
                     publishedAt = release.publishedAt,
-                    prerelease = release.prerelease,
+                    prerelease = isPrereleaseRelease(release),
                     asset = matched,
                     isUpdate = isUpdate(app, release, matched),
                     pinState = PinState.MATCHED,
@@ -268,7 +280,7 @@ object UpdateResolver {
                 return UpdateResolution.Target(
                     tag = release.tag,
                     publishedAt = release.publishedAt,
-                    prerelease = release.prerelease,
+                    prerelease = isPrereleaseRelease(release),
                     asset = outside,
                     isUpdate = fits && isUpdate(app, release, outside),
                     pinState = if (fits) PinState.MATCHED else PinState.INCOMPATIBLE,
@@ -284,7 +296,7 @@ object UpdateResolver {
             return UpdateResolution.Target(
                 tag = release.tag,
                 publishedAt = release.publishedAt,
-                prerelease = release.prerelease,
+                prerelease = isPrereleaseRelease(release),
                 asset = auto,
                 isUpdate = isUpdate(app, release, auto),
                 pinState = PinState.STALE,
@@ -324,7 +336,7 @@ object UpdateResolver {
      * 3. 解析不出来时退回 tag 相同性 + 发布时间，避免拿日期 tag 当版本比较。
      */
     fun isUpdate(app: TrackedApp, release: ReleaseInfo, asset: ReleaseAsset): Boolean =
-        isUpdate(app, release.tag, release.publishedAt, release.prerelease, asset)
+        isUpdate(app, release.tag, release.publishedAt, isPrereleaseRelease(release), asset)
 
     fun isUpdate(
         app: TrackedApp,

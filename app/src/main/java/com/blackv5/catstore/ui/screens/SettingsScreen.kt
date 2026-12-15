@@ -124,7 +124,7 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
             SettingsCard {
                 SettingsSwitchRow(
                     title = "包含预发布版本",
-                    summary = "含 alpha / beta / rc",
+                    summary = "含 pre / beta / rc",
                     checked = state.settings.includePrerelease,
                     onCheckedChange = viewModel::setIncludePrerelease,
                 )
