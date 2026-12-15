@@ -503,6 +503,12 @@ fun catBlend(over: Color, under: Color): Color {
     )
 }
 
+/** prism_ui `_darkGlassTint`：深色玻璃底色 = surfaceContainer 色相/彩度不变、明度抬高 7。 */
+fun catDarkGlassTint(scheme: ColorScheme): Color {
+    val container = Hct.fromInt(scheme.surfaceContainer.toArgb())
+    return Color(Hct.from(container.hue, container.chroma, container.tone + 7.0).toInt())
+}
+
 fun catDockLensColor(scheme: ColorScheme): Color {
     val dark = scheme.isCatDark
     val secondary = Hct.fromInt(scheme.secondary.toArgb())

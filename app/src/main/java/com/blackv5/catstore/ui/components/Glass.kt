@@ -1,9 +1,9 @@
 package com.blackv5.catstore.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -13,36 +13,31 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import com.blackv5.catstore.ui.theme.catCardColor
+import com.blackv5.catstore.ui.theme.catDarkGlassTint
 import com.blackv5.catstore.ui.theme.isCatDark
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -51,7 +46,6 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
 
 /**
@@ -71,169 +65,129 @@ import com.kyant.backdrop.shadow.Shadow
  * 低版本上库会自动跳过不支持的效果，只剩半透明底色 + 高光，不会闪退也不会花屏。
  *
  * 注意：被 [Modifier.layerBackdrop] 录制的内容层「内部」不能再反向采样同一个 backdrop
- * （会读到自己上一帧或空白），所以页面内的玻璃小按钮走 [catGlassSurface] 的装饰版本，
- * 只有浮在内容层之上的控件（底栏、弹层）才用 [catLiquidGlass]。
+ * （会读到自己上一帧或空白），只有浮在内容层之上的控件（底栏、提示条）才用 [catLiquidGlass]。
  */
 val LocalCatBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
 
 /**
  * 全局「液态玻璃」开关（对应 FlClash 的 Liquid Glass）。
  *
- * 打开时底部悬浮导航栏和顶栏图标按钮使用真实模糊 + 折射的玻璃材质；
- * 关闭时它们退回普通的实色浮层（与 FlClash 关闭液态玻璃后的观感一致）。
+ * 打开时底部悬浮导航栏和提示条使用真实模糊 + 折射的玻璃材质；
+ * 关闭时它们退回普通的实色浮层（与 FlClash 关闭液态玻璃后的观感一致）。顶栏始终是普通实色。
  */
 val LocalLiquidGlass = compositionLocalOf { true }
 
-/** 液态玻璃的「极致」档：更厚的模糊、更强的折射与高光、色散。只在 [LocalLiquidGlass] 为 true 时有意义。 */
+/** 液态玻璃的「极致」档：对应 prism 的 haze 混合（比标准档更通透、轮廓更清楚，不做色散）。 */
 val LocalLiquidGlassUltra = compositionLocalOf { false }
 
-/** prism_ui pill 玻璃的底色：浅色 #F4F4F4 58%，深色抬升表面 48%；极致档再加 7% 不透明度。 */
+/** prism_ui `LiquidGlassStyle.pill` 的底色：浅色 #93F4F4F4（约 58%），深色是 surfaceContainer 抬 7 阶后 48%。 */
 @Composable
-private fun catGlassTint(dark: Boolean, ultra: Boolean, tintAlpha: Float?): Color {
+private fun catGlassTint(dark: Boolean, tintAlpha: Float?): Color {
     val scheme = MaterialTheme.colorScheme
-    val base = if (dark) {
-        scheme.surfaceContainerHigh.copy(alpha = tintAlpha ?: 0.48f)
-    } else {
-        Color(0xFFF4F4F4).copy(alpha = tintAlpha ?: 0.58f)
-    }
-    return if (ultra) base.copy(alpha = (base.alpha + 0.07f).coerceAtMost(0.82f)) else base
+    val base = if (dark) catDarkGlassTint(scheme) else Color(0xFFF4F4F4)
+    return base.copy(alpha = tintAlpha ?: if (dark) 0.48f else 0.576f)
 }
 
 /**
- * 真正的液态玻璃：采样 [backdrop] 背后的内容，依次做模糊、镜片折射、高光描边、软投影，
- * 再铺一层半透明底色（[onDrawSurface]）。
+ * 真正的液态玻璃（对齐 FlClash / prism_ui 的 `LiquidGlassStyle.pill`）：
+ * 采样 [backdrop] 背后的内容，先按 prism 的药丸规格处理再叠一层半透明底色：
+ * - 高斯模糊：标准档为单层 15.6dp 雾化；极致档是 prism 的 haze 混合（0.72 宽雾 + 0.28 轻霜），
+ *   等效模糊更轻，轮廓更清晰，**不做色散**（pill 样式 dispersion 为 0，FlClash 的底栏也没有彩虹边）。
+ * - 饱和度 2.1（浅）/ 1.925（深）做鲜艳化，亮度只轻微抬一点。
+ * - 边缘折射沿用 prism 的倒角参数（bevel 20dp、refraction 60dp 截到胶囊半高）；
+ *   不做 Backdrop 自带的高光环（它是不分上下的整圈亮边，prism 只在上下沿有 0.35 的柔光）。
+ * - 底色之上自己画 prism 的上下沿高光（`rim` 0.35、约 2dp 内沿、向圆头自然淡出）
+ *   与浅色下的细暗线（hairline 0.35）。
  *
  * [shape] 会同时作为裁切形状和镜片折射的圆角轮廓，必须是圆角类形状
  * （`CircleShape` / `RoundedCornerShape` / kyant shapes 的 `Capsule` 等）；
  * 自定义的 [com.blackv5.catstore.ui.theme.CatShape] 超椭圆无法给 AGSL 折射提供圆角半径，不要传进来。
- *
- * @param blurRadius 高斯模糊半径（prism_ui hazeBlur 15.6dp；极致档 ×1.45）
- * @param lensHeight 镜片边缘的折射高度（影响圆角附近弯曲的范围，单位 dp）
- * @param lensAmount 折射偏移量（越大背景被拉得越弯，单位 dp）
- * @param shadowElevation 玻璃悬浮高度：换算成库的 Shadow 半径与偏移
- * @param tint 覆盖底色（例如选中镜头想做淡染色时传入）；不传用主题推导的玻璃底色
  */
 @Composable
 fun Modifier.catLiquidGlass(
     backdrop: LayerBackdrop,
     shape: Shape,
     tintAlpha: Float? = null,
-    blurRadius: Dp = 14.dp,
-    lensHeight: Dp = 22.dp,
-    lensAmount: Dp = 26.dp,
+    blurRadius: Dp = 15.6.dp,
+    lensHeight: Dp = 20.dp,
+    lensAmount: Dp = 31.dp,
     shadowElevation: Dp = 10.dp,
     tint: Color = Color.Unspecified,
+    rim: Float = 0.35f,
 ): Modifier {
     val dark = MaterialTheme.colorScheme.isCatDark
     val ultra = LocalLiquidGlassUltra.current
-    val glassTint = if (tint.isSpecified) tint else catGlassTint(dark, ultra, tintAlpha)
-    val blurScale = if (ultra) 1.45f else 1f
-    val lensScale = if (ultra) 1.35f else 1f
+    val glassTint = if (tint.isSpecified) tint else catGlassTint(dark, tintAlpha)
+    // prism 的极致档：28% 轻霜 + 72% 宽雾，看起来比标准档更通透、轮廓更清楚。
+    val frost = if (ultra) blurRadius * 0.58f else blurRadius
+    val rimColor = Color.White
     return this.drawBackdrop(
         backdrop = backdrop,
         shape = { shape },
         effects = {
-            blur(blurRadius.toPx() * blurScale)
-            // prism_ui pill 玻璃的鲜艳化：背景饱和度拉到约 2 倍，暗色略压对比、亮色略提对比。
+            blur(frost.toPx())
             colorControls(
-                brightness = if (dark) 0.02f else 0.05f,
-                contrast = if (dark) -0.15f else 0.2f,
+                brightness = if (dark) 0.01f else 0.03f,
+                contrast = if (dark) -0.10f else 0.08f,
                 saturation = if (dark) 1.925f else 2.1f,
             )
             lens(
-                refractionHeight = lensHeight.toPx() * lensScale,
-                refractionAmount = lensAmount.toPx() * lensScale,
-                depthEffect = ultra,
-                chromaticAberration = ultra,
+                refractionHeight = lensHeight.toPx(),
+                refractionAmount = lensAmount.toPx(),
+                depthEffect = false,
+                chromaticAberration = false,
             )
         },
-        highlight = {
-            Highlight(
-                width = if (ultra) 0.9.dp else 0.6.dp,
-                alpha = if (dark) 0.55f else 0.85f,
-            )
-        },
+        highlight = null,
         shadow = if (shadowElevation > 0.dp) {
             {
+                // prism 底栏是宽而软的落影：blur 24 / offset y8 / 浅 8%、深 24%。
                 Shadow(
-                    radius = shadowElevation * 1.8f,
-                    offset = DpOffset(0.dp, shadowElevation * 0.55f),
-                    color = Color.Black.copy(alpha = if (dark) 0.36f else 0.16f),
+                    radius = shadowElevation * 2.4f,
+                    offset = DpOffset(0.dp, shadowElevation * 0.8f),
+                    color = Color.Black.copy(alpha = if (dark) 0.24f else 0.08f),
                 )
             }
         } else {
             null
         },
         onDrawSurface = {
-            drawRect(glassTint)
-            // 极致档再加一层顶部镜面渐变，让玻璃看起来更厚。
-            if (ultra) {
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = if (dark) 0.10f else 0.16f),
-                        0.55f to Color.Transparent,
-                    ),
-                )
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val path = Path().apply { addOutline(outline) }
+            clipPath(path) {
+                drawPath(path, glassTint)
+                // 上下沿柔光：prism 只在接近水平边（normal.y²）的地方点亮，圆头两侧自然归零。
+                if (rim > 0f) {
+                    drawPath(
+                        path = path,
+                        brush = Brush.verticalGradient(
+                            0f to rimColor.copy(alpha = rim),
+                            0.22f to Color.Transparent,
+                            0.78f to Color.Transparent,
+                            1f to rimColor.copy(alpha = rim),
+                        ),
+                        style = Stroke(width = 2.4.dp.toPx()),
+                    )
+                }
+                // 浅色玻璃的细暗线（hairline 0.35，prism 只在浅色 pill 上画）。
+                if (!dark) {
+                    drawPath(
+                        path = path,
+                        color = Color.Black.copy(alpha = 0.07f),
+                        style = Stroke(width = 1.dp.toPx()),
+                    )
+                }
             }
         },
     )
 }
 
 /**
- * 页面内容层内部的「装饰版」玻璃（顶栏圆形图标按钮等）：不采样背景，只用
- * 半透明底色 + 顶部渐变高光描边 + 软投影模拟 prism_ui 药丸玻璃的观感。
+ * 页面骨架：不透明顶栏 + 可滚动列表。
  *
- * 内容层内部不能反向采样 [LocalCatBackdrop]（正在被录制的图层读不到自己），
- * 而顶栏按钮背后本来就是纯色页面底，模糊与否观感差别很小，因此不值得为它再录一层。
- */
-@Composable
-fun Modifier.catGlassSurface(
-    shape: Shape,
-    shadowElevation: Dp = 5.dp,
-    rimStrength: Float = 0.85f,
-): Modifier {
-    val scheme = MaterialTheme.colorScheme
-    val dark = scheme.isCatDark
-    val ultra = LocalLiquidGlassUltra.current
-    val glassTint = catGlassTint(dark, ultra, null)
-    val rim = (if (dark) 0.36f else 0.52f) * rimStrength * if (ultra) 1.25f else 1f
-    var modifier = this
-    if (shadowElevation > 0.dp) {
-        modifier = modifier.shadow(
-            elevation = if (ultra) shadowElevation * 1.35f else shadowElevation,
-            shape = shape,
-            clip = false,
-            ambientColor = Color.Black.copy(alpha = if (dark) 0.28f else 0.10f),
-            spotColor = Color.Black.copy(alpha = if (dark) 0.28f else 0.10f),
-        )
-    }
-    return modifier
-        .clip(shape)
-        .background(glassTint, shape)
-        .border(
-            width = 1.dp,
-            brush = Brush.verticalGradient(
-                0f to Color.White.copy(alpha = rim),
-                0.5f to Color.White.copy(alpha = rim * 0.25f),
-                1f to Color.White.copy(alpha = rim * 0.12f),
-            ),
-            shape = shape,
-        )
-}
-
-/**
- * 带悬浮玻璃顶栏的列表页骨架。
- *
- * 顶栏在液态玻璃开启时是一块**悬浮玻璃面板**（Backdrop）：列表先通过 `layerBackdrop`
- * 录进本页专属的采样层，顶栏用 `drawBackdrop` 取回来做模糊 + 圆角折射 + 高光 + 投影，
- * 所以列表向上滚时，条目会从顶栏的玻璃后面模糊、扭曲地透出来；关闭液态玻璃时退回
- * 贴顶的不透明顶栏。顶栏高度用 [onSizeChanged] 量出来回填列表顶部内边距，
- * 这样标题 / 返回栏怎么变都不用手写魔数高度。
- *
- * 沉浸式：玻璃顶栏让出状态栏高度后带 12dp 左右留白悬浮在列表上方，列表底部额外让出
- * 导航栏高度，否则最后一项会被小横条盖住。
- *
- * [glassHeader] 传 false 可强制某个页面用不透明顶栏（例如全屏表单）。
+ * 顶栏按 FlClash 的做法保持普通实色（页面底色），不做玻璃材质；列表紧接在顶栏下面，
+ * 滚动位置用 saveable 的 [LazyListState] 保存，横滑切页回来仍停在原处。
+ * 底部额外让出导航栏高度，避免最后一项被手势条盖住。
  */
 @Composable
 fun CatGlassScreen(
@@ -243,77 +197,38 @@ fun CatGlassScreen(
     topPadding: Dp = 4.dp,
     bottomPadding: Dp = 128.dp,
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(10.dp),
-    glassHeader: Boolean = true,
     content: LazyListScope.() -> Unit,
 ) {
-    var headerHeightPx by remember { mutableIntStateOf(0) }
-    val density = LocalDensity.current
-    val headerHeight = with(density) { headerHeightPx.toDp() }
     val navigationBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // 横滑分页时页面会离开组合；用 saveable 的列表状态，滑回来还是原来的滚动位置。
     val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     val pageColor = MaterialTheme.colorScheme.background
-    // 每页自己的采样层：只录本页列表，供本页顶栏玻璃采样；与根部的底栏采样层互不干扰。
-    val glass = glassHeader && LocalLiquidGlass.current
-    val backdrop = rememberLayerBackdrop()
-    val headerShape = RoundedCornerShape(26.dp)
-    val dark = MaterialTheme.colorScheme.isCatDark
 
-    Box(modifier.fillMaxSize().background(pageColor)) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(pageColor),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(pageColor)
+                .statusBarsPadding(),
+        ) {
+            header()
+        }
         LazyColumn(
             state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .then(if (glass) Modifier.layerBackdrop(backdrop) else Modifier),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = horizontalPadding,
                 end = horizontalPadding,
-                top = topPadding + headerHeight,
+                top = topPadding,
                 bottom = bottomPadding + navigationBarHeight,
             ),
             verticalArrangement = verticalArrangement,
             content = content,
         )
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .onSizeChanged { headerHeightPx = it.height }
-                .then(
-                    if (glass) {
-                        Modifier
-                            .statusBarsPadding()
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                    } else {
-                        Modifier
-                            .background(pageColor)
-                            .statusBarsPadding()
-                    },
-                ),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(
-                        if (glass) {
-                            // 顶栏底色比底栏稍不透明一点（0.66 / 0.56），保证滚动时标题仍清晰可读。
-                            Modifier.catLiquidGlass(
-                                backdrop = backdrop,
-                                shape = headerShape,
-                                tintAlpha = if (dark) 0.56f else 0.66f,
-                                blurRadius = 22.dp,
-                                lensHeight = 20.dp,
-                                lensAmount = 22.dp,
-                                shadowElevation = 8.dp,
-                            )
-                        } else {
-                            Modifier
-                        },
-                    ),
-            ) {
-                header()
-            }
-        }
     }
 }
 

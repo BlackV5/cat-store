@@ -19,7 +19,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -67,7 +66,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -198,8 +196,9 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
                         .fillMaxSize()
                         .layerBackdrop(backdrop),
                 ) {
-                    // 主页面常驻：二级界面进出时它不销毁，只在下面左移 1/4 并压暗，
-                    // 滚动位置、输入状态、分页位置全部保留。
+                    // 主页面常驻：二级界面进出时它不销毁，只在下面左移 1/4 屏 + 轻微缩小 + 压暗
+                    // （360ms），滚动位置、输入状态、分页位置全部保留。压暗用黑色遮罩而不是 alpha：
+                    // 浅色主题下页面 alpha 叠在白底上等于没压暗。
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -208,7 +207,6 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
                                 val scale = 1f - 0.04f * mainParallax
                                 scaleX = scale
                                 scaleY = scale
-                                alpha = 1f - 0.22f * mainParallax
                             },
                     ) {
                         // contentWindowInsets 置空：页面自己处理状态栏/导航栏内边距（顶栏铺到状态栏下面，
@@ -234,6 +232,13 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
                                     }
                                 }
                             }
+                        }
+                        if (mainParallax > 0f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.32f * mainParallax)),
+                            )
                         }
                     }
 
@@ -283,14 +288,14 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
                 AnimatedVisibility(
                     visible = !overlayPresent,
                     enter = slideInVertically(
-                        animationSpec = tween(320, delayMillis = 220, easing = FastOutSlowInEasing),
+                        animationSpec = tween(320, delayMillis = 240, easing = FastOutSlowInEasing),
                     ) { height -> height } + fadeIn(
-                        animationSpec = tween(200, delayMillis = 220),
+                        animationSpec = tween(200, delayMillis = 240),
                     ),
                     exit = slideOutVertically(
-                        animationSpec = tween(200, easing = FastOutSlowInEasing),
+                        animationSpec = tween(220, easing = FastOutSlowInEasing),
                     ) { height -> height / 2 } + fadeOut(
-                        animationSpec = tween(160),
+                        animationSpec = tween(180),
                     ),
                     modifier = Modifier.align(Alignment.BottomCenter),
                 ) {
@@ -327,18 +332,18 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
 
 /**
  * 二级界面的转场规格（iOS 导航推入 / 返回）：
- * - 进入：新页从右侧整屏滑入 + 淡入；主页面在下面同步左移 1/4 屏并压暗（见 mainParallax）；
- * - 返回：旧页整屏向右滑出 + 淡出，主页面同时滑回原位。
- * 时长 340~420ms、FastOutSlowInEasing，和系统级页面转场接近；全程没有硬切。
+ * - 进入（360ms）：新页从右侧整屏滑入；主页面在下面同步左移 1/4 屏 + 轻微缩小 + 压暗（见 mainParallax）；
+ * - 返回（360ms）：旧页整屏向右滑出；主页面同步右移回原位并解除缩小与压暗。
+ * 全程 FastOutSlowInEasing 360ms，和系统级页面转场接近，没有硬切。
  */
 private fun AnimatedContentTransitionScope<Overlay?>.catOverlayTransition(): ContentTransform {
     return if (targetState != null) {
         // 进入：只有新页在动；null（空内容）直接以 1ms 淡出，不产生多余过渡。
         (
             slideInHorizontally(
-                animationSpec = tween(420, easing = FastOutSlowInEasing),
+                animationSpec = tween(360, easing = FastOutSlowInEasing),
             ) { width -> width } +
-                fadeIn(animationSpec = tween(200, delayMillis = 80))
+                fadeIn(animationSpec = tween(180, delayMillis = 60))
             ).togetherWith(
             fadeOut(animationSpec = tween(1)),
         )
@@ -346,9 +351,9 @@ private fun AnimatedContentTransitionScope<Overlay?>.catOverlayTransition(): Con
         // 返回：旧页整屏右滑 + 淡出；目标为 null（不渲染内容），主页面在下面同步滑回。
         fadeIn(animationSpec = tween(1)).togetherWith(
             slideOutHorizontally(
-                animationSpec = tween(340, easing = FastOutSlowInEasing),
+                animationSpec = tween(360, easing = FastOutSlowInEasing),
             ) { width -> width } +
-                fadeOut(animationSpec = tween(260, delayMillis = 80)),
+                fadeOut(animationSpec = tween(240, delayMillis = 60)),
         )
     }
 }
@@ -449,12 +454,14 @@ private fun CatBottomBar(
                 .height(62.dp)
                 .then(
                     if (liquidGlass && backdrop != null) {
+                        // 对齐 FlClash/prism_ui 的 pill：15.6dp 雾化 + 20dp 倒角折射
+                        //（折射量按胶囊半高 31dp 封顶）、上下沿 0.35 柔光。
                         Modifier.catLiquidGlass(
                             backdrop = backdrop,
                             shape = capsule,
-                            blurRadius = 16.dp,
-                            lensHeight = 22.dp,
-                            lensAmount = 28.dp,
+                            blurRadius = 15.6.dp,
+                            lensHeight = 20.dp,
+                            lensAmount = 31.dp,
                             shadowElevation = 10.dp,
                         )
                     } else {
@@ -483,10 +490,10 @@ private fun CatBottomBar(
                     label = "dockLens",
                 )
                 val lensShape = CircleShape
-                // 选中镜头：玻璃下是 secondary 的浅/深淡色托盘（压低不透明度，让折射透出来），
+                // 选中镜头：玻璃下是 prism 的 secondary 托盘（浅 90 / 深 4，0.85 不透明），
                 // 实色下是悬浮面上的 8% 淡染。
                 val lensColor = if (liquidGlass) {
-                    catDockLensColor(scheme).copy(alpha = 0.55f)
+                    catDockLensColor(scheme)
                 } else {
                     catBlend(scheme.onSurface.copy(alpha = 0.08f), catFloatingBarColor())
                 }
@@ -497,21 +504,7 @@ private fun CatBottomBar(
                         .fillMaxHeight()
                         .padding(horizontal = 3.dp)
                         .clip(lensShape)
-                        .background(lensColor, lensShape)
-                        .then(
-                            if (liquidGlass) {
-                                Modifier.border(
-                                    width = 1.dp,
-                                    brush = Brush.verticalGradient(
-                                        0f to Color.White.copy(alpha = if (dark) 0.18f else 0.42f),
-                                        1f to Color.White.copy(alpha = 0.04f),
-                                    ),
-                                    shape = lensShape,
-                                )
-                            } else {
-                                Modifier
-                            },
-                        ),
+                        .background(lensColor, lensShape),
                 )
                 Row(modifier = Modifier.fillMaxSize()) {
                     dockDestinations.forEach { destination ->

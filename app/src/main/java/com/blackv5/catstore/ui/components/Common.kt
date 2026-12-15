@@ -785,18 +785,12 @@ fun CatSecondaryIconButton(
     enabled: Boolean = true,
     tint: Color = MaterialTheme.colorScheme.onSurface,
 ) {
-    val glass = LocalLiquidGlass.current
     val shape = CatShape.pill
-    // 顶栏按钮位于被录制的页面内容层内部，不能反向采样 backdrop；用装饰版玻璃（底色 + 高光描边 + 投影）。
-    val background = if (glass) {
-        Modifier.catGlassSurface(shape = shape, shadowElevation = 5.dp, rimStrength = 0.85f)
-    } else {
-        Modifier.background(catBlockColor(), shape)
-    }
+    // 顶栏不做玻璃材质：图标按钮也用普通实色底，和 prism/FlClash 的普通顶栏一致。
     Box(
         modifier = modifier
             .size(CatButtonHeight)
-            .then(background)
+            .background(catBlockColor(), shape)
             .clip(shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
