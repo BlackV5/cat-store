@@ -45,6 +45,7 @@ import com.blackv5.catstore.ui.components.AppPickerDialog
 import com.blackv5.catstore.ui.components.AssetPickerDialog
 import com.blackv5.catstore.ui.components.LinkRepoDialog
 import com.blackv5.catstore.ui.components.LocalCatHaze
+import com.blackv5.catstore.ui.components.LocalFloatingGlassUi
 import com.blackv5.catstore.ui.components.catQuietGlass
 import com.blackv5.catstore.ui.components.rememberCatHazeState
 import com.blackv5.catstore.ui.screens.AboutScreen
@@ -115,7 +116,10 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
 
         // Miuix 的控件（开关、列表行、分组卡片、底部导航）靠 MiuixTheme 取色，
         // CatStoreTheme 里已经用插值后的配色套好了。
-        CompositionLocalProvider(LocalCatHaze provides hazeState) {
+        CompositionLocalProvider(
+            LocalCatHaze provides hazeState,
+            LocalFloatingGlassUi provides state.settings.floatingGlassUi,
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -180,6 +184,7 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
                         selected = state.tab,
                         onSelect = viewModel::selectTab,
                         floating = state.settings.floatingBottomBar,
+                        glassUi = state.settings.floatingGlassUi,
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
@@ -211,31 +216,55 @@ private fun CatBottomBar(
     selected: MainTab,
     onSelect: (MainTab) -> Unit,
     floating: Boolean,
+    glassUi: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    if (floating) {
+    if (floating || glassUi) {
         val gestureBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val capsule = RoundedCornerShape(28.dp)
         Box(
             modifier = modifier
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp)
                 .padding(bottom = gestureBar + 10.dp),
         ) {
-            NavigationBar(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .shadow(elevation = 12.dp, shape = RoundedCornerShape(28.dp), clip = false)
-                    .clip(RoundedCornerShape(28.dp))
-                    .border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                        shape = RoundedCornerShape(28.dp),
-                    ),
-                color = MaterialTheme.colorScheme.surface,
-                showDivider = false,
-                defaultWindowInsetsPadding = false,
-            ) {
-                NavItems(selected = selected, onSelect = onSelect)
+            if (glassUi) {
+                // 悬浮玻璃风格：半透明磨砂胶囊 + 投影 + 细描边。
+                // 底栏始终压在滚动内容上方，不挂 Haze 模糊（每帧重录会闪），用静止半透明材质。
+                NavigationBar(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(elevation = 14.dp, shape = capsule, clip = false)
+                        .clip(capsule)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.86f))
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            shape = capsule,
+                        ),
+                    color = Color.Transparent,
+                    showDivider = false,
+                    defaultWindowInsetsPadding = false,
+                ) {
+                    NavItems(selected = selected, onSelect = onSelect)
+                }
+            } else {
+                NavigationBar(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(elevation = 12.dp, shape = capsule, clip = false)
+                        .clip(capsule)
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                            shape = capsule,
+                        ),
+                    color = MaterialTheme.colorScheme.surface,
+                    showDivider = false,
+                    defaultWindowInsetsPadding = false,
+                ) {
+                    NavItems(selected = selected, onSelect = onSelect)
+                }
             }
         }
         return

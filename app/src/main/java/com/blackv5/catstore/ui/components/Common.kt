@@ -43,6 +43,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -71,9 +72,25 @@ fun CatCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    val shape = MaterialTheme.shapes.large
+    if (LocalFloatingGlassUi.current) {
+        // 悬浮玻璃风格：半透明底 + 细边 + 轻投影，卡片从背景里「浮」起来。
+        Surface(
+            modifier = modifier.fillMaxWidth().shadow(6.dp, shape, clip = false),
+            shape = shape,
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+            tonalElevation = 0.dp,
+            border = androidx.compose.foundation.BorderStroke(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+            ),
+            content = content,
+        )
+        return
+    }
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
+        shape = shape,
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 0.dp,
         border = androidx.compose.foundation.BorderStroke(

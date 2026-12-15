@@ -91,6 +91,8 @@ class SettingsStore(
 
     suspend fun setFloatingBottomBar(enabled: Boolean) = update { it.copy(floatingBottomBar = enabled) }
 
+    suspend fun setFloatingGlassUi(enabled: Boolean) = update { it.copy(floatingGlassUi = enabled) }
+
     suspend fun setMirrorEnabled(id: String, enabled: Boolean) = update { current ->
         current.copy(mirrors = current.mirrors.map { if (it.id == id) it.copy(enabled = enabled) else it })
     }

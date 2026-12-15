@@ -872,6 +872,10 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         viewModelScope.launch { graph.settings.setFloatingBottomBar(enabled) }
     }
 
+    fun setFloatingGlassUi(enabled: Boolean) {
+        viewModelScope.launch { graph.settings.setFloatingGlassUi(enabled) }
+    }
+
     fun setMirrorEnabled(id: String, enabled: Boolean) {
         viewModelScope.launch { graph.settings.setMirrorEnabled(id, enabled) }
     }

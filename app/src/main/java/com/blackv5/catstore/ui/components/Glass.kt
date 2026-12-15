@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -26,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -51,6 +53,26 @@ import dev.chrisbanes.haze.rememberHazeState
  * 不会出现「半透明但没模糊」导致文字压在图上的可读性问题。
  */
 val LocalCatHaze = compositionLocalOf<HazeState?> { null }
+
+/**
+ * 全局「悬浮玻璃」界面风格开关（由设置页切换）。
+ *
+ * 标准风格里顶栏贴着屏幕顶边、卡片不透明；打开后顶栏变成四角圆润的悬浮磨砂面板，
+ * 卡片带半透明底色、细高光边与阴影，底部导航固定为悬浮玻璃形态。
+ */
+val LocalFloatingGlassUi = compositionLocalOf { false }
+
+/** 悬浮玻璃面板：外投影 + 裁剪磨砂 + 高光描边。 */
+@Composable
+fun Modifier.catFloatingGlassPanel(
+    shape: Shape,
+    alpha: Float = 0.58f,
+    elevation: Dp = 10.dp,
+    blur: Boolean = true,
+): Modifier = this
+    .shadow(elevation = elevation, shape = shape, clip = false)
+    .catGlass(shape = shape, alpha = alpha, blur = blur)
+    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), shape)
 
 @Composable
 fun rememberCatHazeState(): HazeState? {
@@ -126,6 +148,7 @@ fun CatGlassScreen(
     // 横滑分页时页面会离开组合；用 saveable 的列表状态，滑回来还是原来的滚动位置。
     val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
 
+    val floatingUi = LocalFloatingGlassUi.current
     Box(modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
@@ -144,11 +167,38 @@ fun CatGlassScreen(
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .onSizeChanged { headerHeightPx = it.height }
-                .catGlass(shape = RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp), alpha = 0.66f),
+                .then(
+                    if (floatingUi) {
+                        // 悬浮风格：面板四周留白、浮在状态栏下方，高度里含状态栏让位，
+                        // 列表顶部内边距同样取这个测量值，标题不会被面板压住。
+                        Modifier
+                            .padding(horizontal = 14.dp)
+                            .statusBarsPadding()
+                            .padding(top = 8.dp, bottom = 6.dp)
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
-            // 玻璃覆盖状态栏区域，内容下移，观感上「顶栏是透明的」。
-            Box(modifier = Modifier.statusBarsPadding()) {
-                header()
+            if (floatingUi) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .catFloatingGlassPanel(shape = RoundedCornerShape(26.dp), alpha = 0.6f, elevation = 10.dp),
+                ) {
+                    header()
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .catGlass(shape = RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp), alpha = 0.66f),
+                ) {
+                    // 玻璃覆盖状态栏区域，内容下移，观感上「顶栏是透明的」。
+                    Box(modifier = Modifier.statusBarsPadding()) {
+                        header()
+                    }
+                }
             }
         }
     }

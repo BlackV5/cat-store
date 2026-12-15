@@ -290,6 +290,11 @@ data class AppSettings(
     val darkStartMinute: Int = 22 * 60,
     val darkEndMinute: Int = 7 * 60,
     val floatingBottomBar: Boolean = false,
+    /**
+     * 全局「悬浮玻璃」界面风格：顶栏变成悬浮胶囊磨砂面板、卡片半透明带阴影、底栏固定悬浮玻璃形态。
+     * 关着时是标准风格（顶栏贴边、卡片不透明、底栏按 [floatingBottomBar] 切换）。
+     */
+    val floatingGlassUi: Boolean = false,
 )
 
 data class MirrorCandidate(

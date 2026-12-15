@@ -4,6 +4,7 @@ import android.app.TimePickerDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -50,6 +51,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -78,6 +81,7 @@ import com.blackv5.catstore.ui.components.CatSecondaryButton
 import com.blackv5.catstore.ui.components.CatStoreIcon
 import com.blackv5.catstore.ui.components.CatTextButton
 import com.blackv5.catstore.ui.components.CatTopBar
+import com.blackv5.catstore.ui.components.LocalFloatingGlassUi
 import com.blackv5.catstore.ui.components.StatusPill
 import com.blackv5.catstore.ui.theme.formatMinuteOfDay
 import kotlin.math.abs
@@ -103,6 +107,7 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
     var themeMenu by remember { mutableStateOf(false) }
     var darkStyleMenu by remember { mutableStateOf(false) }
     var barStyleMenu by remember { mutableStateOf(false) }
+    var uiStyleMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val settings = state.settings
     val pickTime: (Int, (Int) -> Unit) -> Unit = { initial, onPicked ->
@@ -232,31 +237,63 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                 }
                 SettingsDivider()
                 MenuRow(
-                    title = "底栏样式",
-                    value = if (settings.floatingBottomBar) "悬浮" else "贴底",
-                    valueColor = if (settings.floatingBottomBar) {
+                    title = "界面风格",
+                    value = if (settings.floatingGlassUi) "悬浮玻璃" else "标准",
+                    valueColor = if (settings.floatingGlassUi) {
                         MaterialTheme.colorScheme.secondary
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    expanded = barStyleMenu,
-                    onOpen = { barStyleMenu = true },
-                    onDismiss = { barStyleMenu = false },
-                    menuTitle = "底栏样式",
+                    expanded = uiStyleMenu,
+                    onOpen = { uiStyleMenu = true },
+                    onDismiss = { uiStyleMenu = false },
+                    menuTitle = "界面风格",
                 ) {
-                    listOf(false to "贴底", true to "悬浮（胶囊）").forEach { (floating, label) ->
+                    listOf(false to "标准", true to "悬浮玻璃").forEach { (glass, label) ->
                         CatMenuItem(
                             text = label,
                             onClick = {
-                                barStyleMenu = false
-                                viewModel.setFloatingBottomBar(floating)
+                                uiStyleMenu = false
+                                viewModel.setFloatingGlassUi(glass)
                             },
-                            trailing = if (floating == settings.floatingBottomBar) {
+                            trailing = if (glass == settings.floatingGlassUi) {
                                 { CatMenuPill(text = "当前", color = MaterialTheme.colorScheme.secondary) }
                             } else {
                                 null
                             },
                         )
+                    }
+                }
+                // 悬浮玻璃风格下底栏固定为悬浮玻璃胶囊形态，「底栏样式」不再单独出现。
+                if (!settings.floatingGlassUi) {
+                    SettingsDivider()
+                    MenuRow(
+                        title = "底栏样式",
+                        value = if (settings.floatingBottomBar) "悬浮" else "贴底",
+                        valueColor = if (settings.floatingBottomBar) {
+                            MaterialTheme.colorScheme.secondary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        expanded = barStyleMenu,
+                        onOpen = { barStyleMenu = true },
+                        onDismiss = { barStyleMenu = false },
+                        menuTitle = "底栏样式",
+                    ) {
+                        listOf(false to "贴底", true to "悬浮（胶囊）").forEach { (floating, label) ->
+                            CatMenuItem(
+                                text = label,
+                                onClick = {
+                                    barStyleMenu = false
+                                    viewModel.setFloatingBottomBar(floating)
+                                },
+                                trailing = if (floating == settings.floatingBottomBar) {
+                                    { CatMenuPill(text = "当前", color = MaterialTheme.colorScheme.secondary) }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -453,6 +490,22 @@ private const val CatDragSwapRatio = 0.6f
 @Composable
 private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(22.dp)
+    if (LocalFloatingGlassUi.current) {
+        // 悬浮玻璃风格：半透明底 + 轻投影，和 CatCard 的材质保持一致。
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(6.dp, shape, clip = false)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.78f))
+                .border(
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                    shape,
+                ),
+            content = content,
+        )
+        return
+    }
     Card(
         modifier = Modifier
             .fillMaxWidth()
