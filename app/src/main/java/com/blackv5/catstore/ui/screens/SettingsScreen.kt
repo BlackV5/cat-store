@@ -3,9 +3,7 @@ package com.blackv5.catstore.ui.screens
 import android.app.TimePickerDialog
 import android.content.ClipData
 import android.content.ClipboardManager
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -15,29 +13,25 @@ import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,9 +44,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -65,49 +59,61 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.blackv5.catstore.BuildConfig
 import com.blackv5.catstore.data.MirrorResolver
+import com.blackv5.catstore.domain.CatColorStyle
 import com.blackv5.catstore.domain.DarkStyle
+import com.blackv5.catstore.domain.FOLLOW_SYSTEM_COLOR
+import com.blackv5.catstore.domain.LiquidGlassMode
 import com.blackv5.catstore.domain.MirrorSetting
 import com.blackv5.catstore.domain.MirrorTestResult
 import com.blackv5.catstore.domain.ThemeMode
 import com.blackv5.catstore.ui.StoreUiState
 import com.blackv5.catstore.ui.StoreViewModel
+import com.blackv5.catstore.ui.components.CatAddColorSwatch
+import com.blackv5.catstore.ui.components.CatChevron
+import com.blackv5.catstore.ui.components.CatChoiceRow
+import com.blackv5.catstore.ui.components.CatColorSwatch
+import com.blackv5.catstore.ui.components.CatColorSwatchPanel
+import com.blackv5.catstore.ui.components.CatMiniScreen
+import com.blackv5.catstore.ui.components.rememberSystemAccentColor
+import com.blackv5.catstore.ui.components.CatConfirmDialog
+import com.blackv5.catstore.ui.components.CatDivider
 import com.blackv5.catstore.ui.components.CatDropdownMenu
 import com.blackv5.catstore.ui.components.CatGlassScreen
+import com.blackv5.catstore.ui.components.CatGroup
+import com.blackv5.catstore.ui.components.CatListRow
 import com.blackv5.catstore.ui.components.CatMenuDivider
 import com.blackv5.catstore.ui.components.CatMenuItem
 import com.blackv5.catstore.ui.components.CatMenuPill
 import com.blackv5.catstore.ui.components.CatPrimaryButton
 import com.blackv5.catstore.ui.components.CatSecondaryButton
+import com.blackv5.catstore.ui.components.CatSectionHeader
 import com.blackv5.catstore.ui.components.CatStoreIcon
+import com.blackv5.catstore.ui.components.CatSwitch
 import com.blackv5.catstore.ui.components.CatTextButton
+import com.blackv5.catstore.ui.components.CatTextField
 import com.blackv5.catstore.ui.components.CatTopBar
-import com.blackv5.catstore.ui.components.LocalFloatingGlassUi
 import com.blackv5.catstore.ui.components.StatusPill
+import com.blackv5.catstore.ui.theme.catCardColor
+import com.blackv5.catstore.ui.theme.isCatDark
+import com.blackv5.catstore.ui.theme.rememberThemeSeed
 import com.blackv5.catstore.ui.theme.formatMinuteOfDay
 import kotlin.math.abs
-import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Switch as MiuixSwitch
 
 /**
- * 设置页：更新行为 / 下载镜像 / 安装与签名 / 数据 / 关于。
+ * 设置页：更新行为 / 外观 / 下载镜像 / 权限 / 故障诊断 / 关于。
  *
- * 分组卡片与开关用 Miuix 的 [Card] + [BasicComponent] + [Switch]，跟底部导航同一套手感；
- * 镜像行里的「⋯」换成 [CatDropdownMenu]，带图标、分组，删除项分色。
- *
- * 「代理 GitHub API」以前藏在「⋯」菜单的一个文字项里，看不到当前状态，也不知道什么时候
- * 是关的 —— 现在它是行内一个显式开关，旁边给出状态标签，模板不是 `{url}` 形式时开关禁用
- * 并直接说明原因（这种模板在数据请求上根本没法用）。
+ * 版式对齐 FlClash：分组标题（15sp 次要色）+ 26dp 圆角分组卡片，行内是「标题 + 脚注 +
+ * 右侧值 / 开关 / 箭头」。外观一组直接照搬 FlClash 主题页（views/theme.dart）：
+ * 主题模式 / 深色风格 / 导航栏 / 液态玻璃都用带迷你屏幕预览的候选行（CatChoiceRow），
+ * 主题色是一排色点（CatColorSwatchPanel），可以跟随系统、选预设或添加自定义颜色。
  */
 @Composable
 fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
     var addDialog by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<MirrorSetting?>(null) }
-    var themeMenu by remember { mutableStateOf(false) }
-    var darkStyleMenu by remember { mutableStateOf(false) }
-    var barStyleMenu by remember { mutableStateOf(false) }
-    var uiStyleMenu by remember { mutableStateOf(false) }
+    var colorStyleMenu by remember { mutableStateOf(false) }
+    var addColorDialog by remember { mutableStateOf(false) }
+    var deletingColor by remember { mutableStateOf<Long?>(null) }
     val context = LocalContext.current
     val settings = state.settings
     val pickTime: (Int, (Int) -> Unit) -> Unit = { initial, onPicked ->
@@ -123,17 +129,18 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
     CatGlassScreen(
         header = { CatTopBar(title = "设置", subtitle = "更新、外观与镜像") },
         bottomPadding = 150.dp,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item { SettingsSectionTitle("更新行为") }
+        item { CatSectionHeader("更新行为") }
         item {
-            SettingsCard {
+            CatGroup {
                 SettingsSwitchRow(
                     title = "包含预发布版本",
                     summary = "含 pre / beta / rc",
                     checked = state.settings.includePrerelease,
                     onCheckedChange = viewModel::setIncludePrerelease,
                 )
-                SettingsDivider()
+                CatDivider()
                 SettingsSwitchRow(
                     title = "启动时检查更新",
                     summary = "打开应用时刷新一次",
@@ -143,62 +150,62 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
             }
         }
 
-        item { SettingsSectionTitle("外观") }
+        item { CatSectionHeader("外观") }
         item {
-            // 外观只留「标题 + 当前值」：说明文字全去掉，一行读起来就是「这项现在是什么」。
-            // 菜单挂在右侧胶囊上而不是整行上，点开就从胶囊正下方展开，跟按下的位置对得上。
-            SettingsCard {
-                MenuRow(
-                    title = "主题",
-                    value = themeModeLabel(settings.themeMode),
-                    valueColor = if (settings.themeMode == ThemeMode.SYSTEM) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        MaterialTheme.colorScheme.secondary
-                    },
-                    expanded = themeMenu,
-                    onOpen = { themeMenu = true },
-                    onDismiss = { themeMenu = false },
-                    menuTitle = "主题",
-                ) {
-                    ThemeMode.entries.forEach { mode ->
-                        CatMenuItem(
-                            text = themeModeLabel(mode),
-                            onClick = {
-                                themeMenu = false
-                                viewModel.setThemeMode(mode)
-                            },
-                            trailing = if (mode == settings.themeMode) {
-                                { CatMenuPill(text = "当前", color = MaterialTheme.colorScheme.secondary) }
+            // 主题模式：对齐 FlClash PreviewChoiceGroup —— 候选项全部摊开，每行带一枚迷你屏幕预览，
+            // 选中项右侧是主色圆勾，不需要再点开菜单才知道有哪些选项。
+            val seed = rememberThemeSeed(settings.primaryColor)
+            val previewDark = MaterialTheme.colorScheme.isCatDark
+            CatGroup {
+                ThemeMode.entries.forEachIndexed { index, mode ->
+                    if (index > 0) CatDivider()
+                    CatChoiceRow(
+                        label = themeModeLabel(mode),
+                        selected = settings.themeMode == mode,
+                        onClick = { viewModel.setThemeMode(mode) },
+                        leading = {
+                            val split = mode == ThemeMode.SYSTEM || mode == ThemeMode.SCHEDULED
+                            val dark = when (mode) {
+                                ThemeMode.DARK -> true
+                                ThemeMode.LIGHT -> false
+                                else -> previewDark
+                            }
+                            if (split) {
+                                SplitMiniScreen(
+                                    seed = seed,
+                                    style = settings.colorStyle,
+                                    floating = settings.floatingBottomBar,
+                                    glass = settings.liquidGlassMode != LiquidGlassMode.NONE,
+                                )
                             } else {
-                                null
-                            },
-                        )
-                    }
+                                CatMiniScreen(
+                                    seed = seed,
+                                    dark = dark,
+                                    style = settings.colorStyle,
+                                    floatingBar = settings.floatingBottomBar,
+                                    liquidGlass = settings.liquidGlassMode != LiquidGlassMode.NONE,
+                                )
+                            }
+                        },
+                    )
                 }
                 if (settings.themeMode == ThemeMode.SCHEDULED) {
-                    SettingsDivider()
-                    BasicComponent(
+                    CatDivider()
+                    CatListRow(
                         title = "深色开始",
-                        summary = null,
-                        onClick = {
-                            pickTime(settings.darkStartMinute) { viewModel.setNightStart(it) }
-                        },
-                        endActions = {
+                        onClick = { pickTime(settings.darkStartMinute) { viewModel.setNightStart(it) } },
+                        trailing = {
                             CatMenuPill(
                                 text = formatMinuteOfDay(settings.darkStartMinute),
                                 expandable = true,
                             )
                         },
                     )
-                    SettingsDivider()
-                    BasicComponent(
+                    CatDivider()
+                    CatListRow(
                         title = "深色结束",
-                        summary = null,
-                        onClick = {
-                            pickTime(settings.darkEndMinute) { viewModel.setNightEnd(it) }
-                        },
-                        endActions = {
+                        onClick = { pickTime(settings.darkEndMinute) { viewModel.setNightEnd(it) } },
+                        trailing = {
                             CatMenuPill(
                                 text = formatMinuteOfDay(settings.darkEndMinute),
                                 expandable = true,
@@ -206,130 +213,182 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         },
                     )
                 }
-                SettingsDivider()
-                MenuRow(
-                    title = "深色风格",
-                    value = if (settings.darkStyle == DarkStyle.PURE_BLACK) "纯黑" else "普通黑",
-                    valueColor = if (settings.darkStyle == DarkStyle.PURE_BLACK) {
-                        MaterialTheme.colorScheme.secondary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    expanded = darkStyleMenu,
-                    onOpen = { darkStyleMenu = true },
-                    onDismiss = { darkStyleMenu = false },
-                    menuTitle = "深色风格",
-                ) {
-                    DarkStyle.entries.forEach { style ->
-                        CatMenuItem(
-                            text = if (style == DarkStyle.PURE_BLACK) "纯黑（OLED）" else "普通黑",
-                            onClick = {
-                                darkStyleMenu = false
-                                viewModel.setDarkStyle(style)
-                            },
-                            trailing = if (style == settings.darkStyle) {
-                                { CatMenuPill(text = "当前", color = MaterialTheme.colorScheme.secondary) }
-                            } else {
-                                null
-                            },
-                        )
-                    }
-                }
-                SettingsDivider()
-                MenuRow(
-                    title = "界面风格",
-                    value = if (settings.floatingGlassUi) "悬浮玻璃" else "标准",
-                    valueColor = if (settings.floatingGlassUi) {
-                        MaterialTheme.colorScheme.secondary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    expanded = uiStyleMenu,
-                    onOpen = { uiStyleMenu = true },
-                    onDismiss = { uiStyleMenu = false },
-                    menuTitle = "界面风格",
-                ) {
-                    listOf(false to "标准", true to "悬浮玻璃").forEach { (glass, label) ->
-                        CatMenuItem(
-                            text = label,
-                            onClick = {
-                                uiStyleMenu = false
-                                viewModel.setFloatingGlassUi(glass)
-                            },
-                            trailing = if (glass == settings.floatingGlassUi) {
-                                { CatMenuPill(text = "当前", color = MaterialTheme.colorScheme.secondary) }
-                            } else {
-                                null
-                            },
-                        )
-                    }
-                }
-                // 悬浮玻璃风格下底栏固定为悬浮玻璃胶囊形态，「底栏样式」不再单独出现。
-                if (!settings.floatingGlassUi) {
-                    SettingsDivider()
-                    MenuRow(
-                        title = "底栏样式",
-                        value = if (settings.floatingBottomBar) "悬浮" else "贴底",
-                        valueColor = if (settings.floatingBottomBar) {
-                            MaterialTheme.colorScheme.secondary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+            }
+        }
+
+        item { CatSectionHeader("深色风格") }
+        item {
+            val seed = rememberThemeSeed(settings.primaryColor)
+            CatGroup {
+                listOf(false to "标准", true to "纯黑").forEachIndexed { index, (pure, label) ->
+                    if (index > 0) CatDivider()
+                    CatChoiceRow(
+                        label = label,
+                        selected = (settings.darkStyle == DarkStyle.PURE_BLACK) == pure,
+                        onClick = {
+                            viewModel.setDarkStyle(if (pure) DarkStyle.PURE_BLACK else DarkStyle.NORMAL)
                         },
-                        expanded = barStyleMenu,
-                        onOpen = { barStyleMenu = true },
-                        onDismiss = { barStyleMenu = false },
-                        menuTitle = "底栏样式",
-                    ) {
-                        listOf(false to "贴底", true to "悬浮（胶囊）").forEach { (floating, label) ->
-                            CatMenuItem(
-                                text = label,
-                                onClick = {
-                                    barStyleMenu = false
-                                    viewModel.setFloatingBottomBar(floating)
-                                },
-                                trailing = if (floating == settings.floatingBottomBar) {
-                                    { CatMenuPill(text = "当前", color = MaterialTheme.colorScheme.secondary) }
-                                } else {
-                                    null
-                                },
+                        leading = {
+                            CatMiniScreen(
+                                seed = seed,
+                                dark = true,
+                                style = settings.colorStyle,
+                                pureBlack = pure,
+                                floatingBar = settings.floatingBottomBar,
+                                liquidGlass = settings.liquidGlassMode != LiquidGlassMode.NONE,
                             )
-                        }
+                        },
+                    )
+                }
+            }
+        }
+
+        item { CatSectionHeader("主题色") }
+        item {
+            val systemAccent = rememberSystemAccentColor()
+            CatColorSwatchPanel {
+                CatColorSwatch(
+                    color = systemAccent,
+                    selected = settings.primaryColor == FOLLOW_SYSTEM_COLOR,
+                    onClick = { viewModel.setPrimaryColor(FOLLOW_SYSTEM_COLOR) },
+                )
+                presetColors.forEach { color ->
+                    CatColorSwatch(
+                        color = Color(color),
+                        selected = settings.primaryColor == color,
+                        onClick = { viewModel.setPrimaryColor(color) },
+                    )
+                }
+                settings.customColors.forEach { color ->
+                    CatColorSwatch(
+                        color = Color(color),
+                        selected = settings.primaryColor == color,
+                        onClick = { viewModel.setPrimaryColor(color) },
+                        onLongClick = { deletingColor = color },
+                    )
+                }
+                CatAddColorSwatch(onClick = { addColorDialog = true })
+            }
+        }
+        item {
+            CatGroup {
+                MenuRow(
+                    title = "色彩风格",
+                    summary = "鲜艳保持种子色，柔和从色阶取柔化后的主色，单色只有明暗",
+                    value = colorStyleLabel(settings.colorStyle),
+                    valueColor = if (settings.colorStyle == CatColorStyle.VIVID) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    expanded = colorStyleMenu,
+                    onOpen = { colorStyleMenu = true },
+                    onDismiss = { colorStyleMenu = false },
+                    menuTitle = "色彩风格",
+                ) {
+                    CatColorStyle.entries.forEach { style ->
+                        CatMenuItem(
+                            text = colorStyleLabel(style),
+                            onClick = {
+                                colorStyleMenu = false
+                                viewModel.setColorStyle(style)
+                            },
+                            trailing = if (style == settings.colorStyle) {
+                                { CatMenuPill(text = "当前", color = MaterialTheme.colorScheme.primary) }
+                            } else {
+                                null
+                            },
+                        )
                     }
                 }
             }
         }
 
-        item { SettingsSectionTitle("下载镜像") }
+        item { CatSectionHeader("导航栏与材质") }
         item {
-            SettingsCard {
-                BasicComponent(
+            val seed = rememberThemeSeed(settings.primaryColor)
+            val previewDark = MaterialTheme.colorScheme.isCatDark
+            CatGroup {
+                listOf(true to "悬浮", false to "贴底").forEachIndexed { index, (floating, label) ->
+                    if (index > 0) CatDivider()
+                    CatChoiceRow(
+                        label = label,
+                        selected = settings.floatingBottomBar == floating,
+                        onClick = { viewModel.setFloatingBottomBar(floating) },
+                        leading = {
+                            CatMiniScreen(
+                                seed = seed,
+                                dark = previewDark,
+                                style = settings.colorStyle,
+                                floatingBar = floating,
+                                liquidGlass = settings.liquidGlassMode != LiquidGlassMode.NONE,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+        item {
+            val seed = rememberThemeSeed(settings.primaryColor)
+            val previewDark = MaterialTheme.colorScheme.isCatDark
+            val labels = linkedMapOf(
+                LiquidGlassMode.NONE to "关闭",
+                LiquidGlassMode.STANDARD to "标准",
+                LiquidGlassMode.ULTRA to "极致",
+            )
+            CatGroup {
+                labels.entries.forEachIndexed { index, (mode, label) ->
+                    if (index > 0) CatDivider()
+                    CatChoiceRow(
+                        label = label,
+                        selected = settings.liquidGlassMode == mode,
+                        onClick = { viewModel.setLiquidGlassMode(mode) },
+                        summary = when (mode) {
+                            LiquidGlassMode.NONE -> "底栏退化为实色胶囊"
+                            LiquidGlassMode.STANDARD -> "真实模糊 + 高光描边"
+                            LiquidGlassMode.ULTRA -> "更厚的模糊与更亮的高光"
+                            else -> null
+                        },
+                        leading = {
+                            CatMiniScreen(
+                                seed = seed,
+                                dark = previewDark,
+                                style = settings.colorStyle,
+                                floatingBar = true,
+                                liquidGlass = mode != LiquidGlassMode.NONE,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+
+        item { CatSectionHeader("下载镜像") }
+        item {
+            CatGroup {
+                CatListRow(
                     title = "镜像顺序",
                     summary = "长按行设置 · 拖动 ☰ 排序",
-                    endActions = {
+                    trailing = {
                         CatMenuPill(text = "${state.settings.mirrors.count { it.enabled }} 个启用")
                     },
                 )
 
                 if (state.settings.mirrors.isEmpty()) {
-                    SettingsDivider()
-                    BasicComponent(
+                    CatDivider()
+                    CatListRow(
                         title = "没有镜像",
                         summary = "当前只使用直连",
                     )
                 } else {
-                    // 排序改成「长按 ☰ 拖动」：菜单里的上移/下移要点两次才能挪一格，
-                    // 而且看不出来挪到哪。拖动时行会跟着手指走，松手即落位。
                     val mirrors = state.settings.mirrors
                     var draggingId by remember { mutableStateOf<String?>(null) }
                     var dragOffset by remember { mutableFloatStateOf(0f) }
                     val rowHeights = remember { mutableStateMapOf<String, Int>() }
 
                     mirrors.forEach { mirror ->
-                        // key 必须挂在行上：没有 key 时换位等于「在这个槽位换内容」，
-                        // Compose 会把正在拖动的那一行当成新节点重建，手势随之中断，
-                        // 结果只能挪一格。有了 key 才能一路拖到任意位置。
                         key(mirror.id) {
-                            SettingsDivider()
+                            CatDivider()
                             MirrorRow(
                                 mirror = mirror,
                                 test = state.mirrorTests[mirror.id],
@@ -348,12 +407,8 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                                         val neighbour = mirrors.getOrNull(index + neighbourDelta)
                                         val height = neighbour?.let { rowHeights[it.id] } ?: 0
                                         if (index < 0 || neighbour == null || height <= 0) {
-                                            // 已经顶到列表两端（或还没量到高度），不再积累位移，
-                                            // 否则整行会滑出卡片。
                                             dragOffset = 0f
                                         } else if (abs(dragOffset) > height * CatDragSwapRatio) {
-                                            // 越过相邻行大半个高度就换位，换位后扣掉这一行的高度，
-                                            // 视觉上正好衔接，不会跳。
                                             viewModel.moveMirror(mirror.id, neighbourDelta)
                                             dragOffset -= height * neighbourDelta
                                         }
@@ -375,15 +430,15 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                     }
                 }
 
-                SettingsDivider()
-                BasicComponent(
+                CatDivider()
+                CatListRow(
                     title = "直连 GitHub",
                     summary = "镜像全失败时回退",
-                    startAction = {
+                    leading = {
                         Icon(
                             imageVector = Icons.Rounded.CheckCircle,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp),
                         )
                     },
@@ -395,13 +450,13 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                 text = "自定义镜像",
                 onClick = { addDialog = true },
                 icon = Icons.Rounded.Add,
+                modifier = Modifier.padding(top = 2.dp),
             )
         }
 
-        item { SettingsSectionTitle("权限") }
+        item { CatSectionHeader("权限") }
         item {
-            // 只留标题与状态：说明文字搬去故障诊断，权限行本身一眼能读完。
-            SettingsCard {
+            CatGroup {
                 PermissionRow(
                     title = "安装应用",
                     granted = state.installPermission,
@@ -411,30 +466,23 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         { viewModel.openInstallPermissionSettings() }
                     },
                 )
-                SettingsDivider()
+                CatDivider()
                 PermissionRow(title = "读取应用", granted = true)
-                SettingsDivider()
+                CatDivider()
                 PermissionRow(title = "网络访问", granted = true)
             }
         }
 
-        item { SettingsSectionTitle("故障诊断") }
+        item { CatSectionHeader("故障诊断") }
         item {
-            SettingsCard {
-                BasicComponent(
+            CatGroup {
+                CatListRow(
                     title = "故障日志",
                     summary = "排查用，可导出",
                     onClick = viewModel::openDiagnostics,
-                    endActions = {
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
+                    chevron = true,
                 )
-                SettingsDivider()
+                CatDivider()
                 SignatureRow(
                     signature = state.appSignature,
                     onCopy = { text ->
@@ -446,25 +494,41 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
             }
         }
 
-        item { SettingsSectionTitle("关于") }
+        item { CatSectionHeader("关于") }
         item {
-            SettingsCard {
-                BasicComponent(
+            CatGroup {
+                CatListRow(
                     title = "Cat Store ${BuildConfig.VERSION_NAME}",
                     summary = "版本检查与开源许可",
                     onClick = viewModel::openAbout,
-                    startAction = { CatStoreIcon(size = 36.dp) },
-                    endActions = {
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    },
+                    leading = { CatStoreIcon(size = 36.dp) },
+                    chevron = true,
                 )
             }
         }
+    }
+
+    if (addColorDialog) {
+        ColorInputDialog(
+            onDismiss = { addColorDialog = false },
+            onConfirm = { color ->
+                addColorDialog = false
+                viewModel.addCustomColor(color)
+            },
+        )
+    }
+    val pendingColorDelete = deletingColor
+    if (pendingColorDelete != null) {
+        CatConfirmDialog(
+            title = "删除自定义颜色？",
+            message = "只会从色板里移除 ${colorHex(pendingColorDelete)}；如果当前正在使用它，会回到默认蓝。",
+            confirmText = "删除",
+            onConfirm = {
+                viewModel.removeCustomColor(pendingColorDelete)
+                deletingColor = null
+            },
+            onDismiss = { deletingColor = null },
+        )
     }
 
     if (addDialog || editing != null) {
@@ -483,59 +547,10 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
     }
 }
 
-/** 拖动换位的阈值：位移超过相邻行高度的这个比例就换位（1.0 = 正好一整行，手感偏迟钝）。 */
+/** 拖动换位的阈值：位移超过相邻行高度的这个比例就换位。 */
 private const val CatDragSwapRatio = 0.6f
 
-/** Miuix 的分组卡片：圆角 + surface 底色，外圈补一条淡边跟 CatCard 对齐观感。 */
-@Composable
-private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(22.dp)
-    if (LocalFloatingGlassUi.current) {
-        // 悬浮玻璃风格：半透明底 + 轻投影，和 CatCard 的材质保持一致。
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(6.dp, shape, clip = false)
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.78f))
-                .border(
-                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-                    shape,
-                ),
-            content = content,
-        )
-        return
-    }
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(
-                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-                shape,
-            ),
-        cornerRadius = 22.dp,
-    ) {
-        content()
-    }
-}
-
-@Composable
-private fun SettingsSectionTitle(text: String) {
-    SmallTitle(
-        text = text,
-        insideMargin = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
-    )
-}
-
-@Composable
-private fun SettingsDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
-    )
-}
-
-/** 一行开关：整行可点，右侧是 Miuix 开关，避免只有开关本身能点。 */
+/** 一行开关：整行可点，右侧是 FlClash 风格开关。 */
 @Composable
 private fun SettingsSwitchRow(
     title: String,
@@ -544,13 +559,13 @@ private fun SettingsSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     enabled: Boolean = true,
 ) {
-    BasicComponent(
+    CatListRow(
         title = title,
         summary = summary,
         enabled = enabled,
         onClick = { if (enabled) onCheckedChange(!checked) },
-        endActions = {
-            MiuixSwitch(
+        trailing = {
+            CatSwitch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
                 enabled = enabled,
@@ -566,11 +581,11 @@ private fun PermissionRow(
     granted: Boolean,
     onClick: (() -> Unit)? = null,
 ) {
-    BasicComponent(
+    CatListRow(
         title = title,
-        summary = null,
+        enabled = onClick != null || true,
         onClick = onClick,
-        endActions = {
+        trailing = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -588,27 +603,14 @@ private fun PermissionRow(
                         MaterialTheme.colorScheme.onErrorContainer
                     },
                 )
-                // 箭头只在「点了会跳去授权」时出现；已允许的行点了只是刷新状态，
-                // 再挂一个箭头容易被读成「还有二级页面」。
-                if (onClick != null && !granted) {
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
+                // 箭头只在「点了会跳去授权」时出现；已允许的行点了只是刷新状态。
+                if (onClick != null && !granted) CatChevron()
             }
         },
     )
 }
 
-/**
- * 「标题 + 右侧当前值」的一行：点行或点胶囊，菜单都从胶囊正下方展开。
- *
- * 之前菜单挂在整行上，会从行首弹出，跟按下的胶囊隔着半个屏幕宽度；把菜单放进胶囊自己的
- * `Box` 里，锚点就是胶囊，位置直观。M3 的 DropdownMenu 会在贴边时自动水平翻转。
- */
+/** 「标题 + 右侧当前值」的一行：点行或点胶囊，菜单都从胶囊正下方展开。 */
 @Composable
 private fun MenuRow(
     title: String,
@@ -618,13 +620,14 @@ private fun MenuRow(
     onOpen: () -> Unit,
     onDismiss: () -> Unit,
     menuTitle: String,
+    summary: String? = null,
     menu: @Composable () -> Unit,
 ) {
-    BasicComponent(
+    CatListRow(
         title = title,
-        summary = null,
+        summary = summary,
         onClick = onOpen,
-        endActions = {
+        trailing = {
             Box {
                 CatMenuPill(text = value, color = valueColor, expandable = true)
                 CatDropdownMenu(
@@ -651,21 +654,21 @@ private fun SignatureRow(signature: String?, onCopy: (String) -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = "应用签名",
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
             if (signature != null) {
                 Text(
                     text = "点击复制",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
         }
         Text(
             text = signature ?: "读取失败",
-            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp),
         )
@@ -681,9 +684,7 @@ private fun themeModeLabel(mode: ThemeMode): String = when (mode) {
 
 /**
  * 单个镜像：☰ 拖动手柄 + 名称（开了 API 代理时名称后面跟一枚小标签）+ 模板 + 右侧开关。
- *
- * 测试、编辑、API 开关、删除都收进长按菜单，菜单挂在这一行上，从行下方展开（下方放不下会向上翻）。
- * 「API」只是状态标签；开关本身在菜单里，一行里不放四个可点区域。
+ * 测试、编辑、API 开关、删除都收进长按菜单。
  */
 @Composable
 private fun MirrorRow(
@@ -704,7 +705,6 @@ private fun MirrorRow(
     var menuOpen by remember { mutableStateOf(false) }
     val apiCapable = mirror.template.contains("{url}")
     val haptic = LocalHapticFeedback.current
-    // 拖动回调在手势块里被长期持有，用 rememberUpdatedState 保证拿到最新闭包（列表已换位）。
     val dragStartLatest by rememberUpdatedState(onDragStart)
     val dragLatest by rememberUpdatedState(onDrag)
     val dragEndLatest by rememberUpdatedState(onDragEnd)
@@ -724,14 +724,14 @@ private fun MirrorRow(
                     onLongClick = { menuOpen = true },
                     onLongClickLabel = "镜像设置",
                 )
-                .padding(start = 4.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
+                .padding(start = 4.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 imageVector = Icons.Rounded.DragHandle,
                 contentDescription = "长按拖动排序",
                 tint = if (dragging) {
-                    MaterialTheme.colorScheme.secondary
+                    MaterialTheme.colorScheme.primary
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                 },
@@ -740,7 +740,6 @@ private fun MirrorRow(
                     .pointerInput(mirror.id) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
-                            // 先吃掉按下，整行的 combinedClickable 就不会再判成长按菜单。
                             down.consume()
                             val longPress = awaitLongPressOrCancellation(down.id)
                             if (longPress != null) {
@@ -762,13 +761,12 @@ private fun MirrorRow(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = mirror.name.ifBlank { "未命名镜像" },
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    // 状态贴在名称旁边：原来它单独占一行，一屏镜像多时整组看起来像表单。
                     if (mirror.apiEnabled) {
                         Box(modifier = Modifier.padding(start = 6.dp)) {
                             CatMenuPill(text = "API")
@@ -777,7 +775,7 @@ private fun MirrorRow(
                 }
                 Text(
                     text = mirror.template,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -786,9 +784,9 @@ private fun MirrorRow(
                 if (test != null) {
                     Text(
                         text = test.message,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = if (test.ok) {
-                            MaterialTheme.colorScheme.secondary
+                            MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.error
                         },
@@ -798,7 +796,7 @@ private fun MirrorRow(
                     )
                 }
             }
-            MiuixSwitch(checked = mirror.enabled, onCheckedChange = { enabledLatest(it) })
+            CatSwitch(checked = mirror.enabled, onCheckedChange = { enabledLatest(it) })
         }
 
         CatDropdownMenu(
@@ -827,7 +825,7 @@ private fun MirrorRow(
                         CatMenuPill(
                             text = if (test.ok) "通" else "失败",
                             color = if (test.ok) {
-                                MaterialTheme.colorScheme.secondary
+                                MaterialTheme.colorScheme.primary
                             } else {
                                 MaterialTheme.colorScheme.error
                             },
@@ -851,7 +849,7 @@ private fun MirrorRow(
                             else -> "关闭"
                         },
                         color = if (mirror.apiEnabled && apiCapable) {
-                            MaterialTheme.colorScheme.secondary
+                            MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
@@ -886,26 +884,31 @@ private fun MirrorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "自定义镜像" else "编辑镜像") },
+        shape = RoundedCornerShape(28.dp),
+        containerColor = catCardColor(),
+        title = {
+            Text(
+                text = if (initial == null) "自定义镜像" else "编辑镜像",
+                style = MaterialTheme.typography.titleMedium,
+            )
+        },
         text = {
             Column {
-                OutlinedTextField(
+                CatTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("名称") },
+                    label = "名称",
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                CatTextField(
                     value = template,
                     onValueChange = { template = it },
-                    label = { Text("地址模板") },
+                    label = "地址模板",
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 10.dp),
-                    supportingText = {
-                        Text("支持 {url} 或 {owner}{repo}{tag}{asset}")
-                    },
+                    supportingText = "支持 {url} 或 {owner}{repo}{tag}{asset}",
                     isError = error != null,
                 )
                 Row(
@@ -915,20 +918,16 @@ private fun MirrorDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "代理 GitHub API",
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = if (apiCapable) {
-                                "数据请求也走该镜像"
-                            } else {
-                                "需含 {url}"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
+                            text = if (apiCapable) "数据请求也走该镜像" else "需含 {url}",
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    MiuixSwitch(
+                    CatSwitch(
                         checked = apiEnabled && apiCapable,
                         onCheckedChange = { apiEnabled = it },
                         enabled = apiCapable,
@@ -937,7 +936,7 @@ private fun MirrorDialog(
                 if (error != null) {
                     Text(
                         text = error.orEmpty(),
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
@@ -964,4 +963,133 @@ private fun MirrorDialog(
             CatTextButton(text = "取消", onClick = onDismiss)
         },
     )
+}
+
+/** FlClash 默认色板之外的常用主色：iOS 系统色系，选中即写入 [AppSettings.primaryColor]。 */
+private val presetColors: List<Long> = listOf(
+    0xFF007AFF,
+    0xFF5856D6,
+    0xFFAF52DE,
+    0xFFFF2D55,
+    0xFFFF9500,
+    0xFFFFCC00,
+    0xFF34C759,
+    0xFF30B0C7,
+)
+
+private fun colorStyleLabel(style: CatColorStyle): String = when (style) {
+    CatColorStyle.VIVID -> "鲜艳"
+    CatColorStyle.SOFT -> "柔和"
+    CatColorStyle.MONOCHROME -> "单色"
+}
+
+private fun colorHex(color: Long): String = String.format("#%06X", (color and 0xFFFFFFL).toInt())
+
+/** 把左侧一半留给浅色、右侧一半留给深色的分屏预览（对应 FlClash `MiniSplitScreen`）。 */
+@Composable
+private fun SplitMiniScreen(
+    seed: Int,
+    style: CatColorStyle,
+    floating: Boolean,
+    glass: Boolean,
+) {
+    Box(modifier = Modifier.size(width = 50.dp, height = 34.dp)) {
+        CatMiniScreen(
+            seed = seed,
+            dark = false,
+            style = style,
+            floatingBar = floating,
+            liquidGlass = glass,
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .width(25.dp)
+                .clipToBounds(),
+        ) {
+            CatMiniScreen(
+                seed = seed,
+                dark = true,
+                style = style,
+                floatingBar = floating,
+                liquidGlass = glass,
+                modifier = Modifier.offset(x = (-25).dp),
+            )
+        }
+    }
+}
+
+/** 添加自定义主题色：输入 #RRGGBB，确认后加入色板并立即应用。 */
+@Composable
+private fun ColorInputDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (Long) -> Unit,
+) {
+    var input by remember { mutableStateOf("#") }
+    val parsed = parseHexColor(input)
+    val error = input.trim().length > 1 && parsed == null
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(28.dp),
+        containerColor = catCardColor(),
+        title = {
+            Text(
+                text = "添加颜色",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(bottom = 10.dp),
+                ) {
+                    if (parsed != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(parsed)),
+                        )
+                        androidx.compose.foundation.layout.Spacer(modifier = Modifier.size(10.dp))
+                    }
+                    Text(
+                        text = if (parsed != null) colorHex(parsed) else "输入十六进制颜色",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                CatTextField(
+                    value = input,
+                    onValueChange = { value ->
+                        input = value.filter { it == '#' || it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }.take(7)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "#RRGGBB",
+                    singleLine = true,
+                    isError = error,
+                    supportingText = if (error) "格式应为 #RRGGBB，例如 #007AFF" else null,
+                )
+            }
+        },
+        confirmButton = {
+            CatPrimaryButton(
+                text = "添加",
+                onClick = { parsed?.let(onConfirm) },
+                enabled = parsed != null,
+            )
+        },
+        dismissButton = {
+            CatTextButton(text = "取消", onClick = onDismiss)
+        },
+    )
+}
+
+private fun parseHexColor(input: String): Long? {
+    val text = input.trim().removePrefix("#")
+    if (text.length != 6 || text.any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' }) return null
+    val rgb = text.toLongOrNull(16) ?: return null
+    return 0xFF000000L or rgb
 }

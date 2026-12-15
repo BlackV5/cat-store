@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,6 +42,7 @@ import com.blackv5.catstore.diagnostics.LogEntry
 import com.blackv5.catstore.diagnostics.LogLevel
 import com.blackv5.catstore.ui.StoreViewModel
 import com.blackv5.catstore.ui.components.CatCard
+import com.blackv5.catstore.ui.components.CatFilterChip
 import com.blackv5.catstore.ui.components.CatConfirmDialog
 import com.blackv5.catstore.ui.components.CatGlassScreen
 import com.blackv5.catstore.ui.components.CatOverlayHeader
@@ -174,10 +174,10 @@ fun DiagnosticsScreen(viewModel: StoreViewModel) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 LogFilter.entries.forEach { option ->
-                    FilterChip(
+                    CatFilterChip(
+                        label = option.label,
                         selected = filter == option,
                         onClick = { filter = option },
-                        label = { Text(option.label) },
                     )
                 }
             }

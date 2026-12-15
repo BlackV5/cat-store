@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -30,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import com.blackv5.catstore.ui.theme.catCardColor
 
 /**
  * 统一的下拉菜单：圆角浮层 + 可选标题 + 图标行 + 危险项分色。
@@ -57,10 +59,10 @@ fun CatDropdownMenu(
         modifier = modifier.widthIn(min = minWidth, max = 340.dp),
         offset = offset,
         shape = RoundedCornerShape(20.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = catCardColor(),
         tonalElevation = 0.dp,
-        shadowElevation = 10.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+        shadowElevation = 12.dp,
+        border = null,
     ) {
         Column(modifier = Modifier.padding(vertical = 6.dp)) {
             if (title != null) {
@@ -112,9 +114,10 @@ fun CatMenuItem(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = 6.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 10.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -161,13 +164,13 @@ fun CatMenuDivider() {
 @Composable
 fun CatMenuPill(
     text: String,
-    color: Color = MaterialTheme.colorScheme.secondary,
+    color: Color = MaterialTheme.colorScheme.primary,
     expandable: Boolean = false,
 ) {
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(color.copy(alpha = 0.16f))
+            .clip(CircleShape)
+            .background(color.copy(alpha = 0.14f))
             .heightIn(min = 32.dp)
             .padding(start = 12.dp, end = if (expandable) 6.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,

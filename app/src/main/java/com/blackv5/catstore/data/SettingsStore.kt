@@ -1,6 +1,10 @@
 package com.blackv5.catstore.data
 
 import com.blackv5.catstore.domain.AppSettings
+import com.blackv5.catstore.domain.CatColorStyle
+import com.blackv5.catstore.domain.DEFAULT_PRIMARY_COLOR
+import com.blackv5.catstore.domain.FOLLOW_SYSTEM_COLOR
+import com.blackv5.catstore.domain.LiquidGlassMode
 import com.blackv5.catstore.domain.DarkStyle
 import com.blackv5.catstore.domain.DefaultMirrors
 import com.blackv5.catstore.domain.MirrorSetting
@@ -91,7 +95,25 @@ class SettingsStore(
 
     suspend fun setFloatingBottomBar(enabled: Boolean) = update { it.copy(floatingBottomBar = enabled) }
 
-    suspend fun setFloatingGlassUi(enabled: Boolean) = update { it.copy(floatingGlassUi = enabled) }
+    suspend fun setLiquidGlassMode(mode: LiquidGlassMode) = update { it.copy(liquidGlassMode = mode) }
+
+    suspend fun setPrimaryColor(color: Long) = update {
+        it.copy(primaryColor = if (color == FOLLOW_SYSTEM_COLOR) FOLLOW_SYSTEM_COLOR else color or 0xFF000000L)
+    }
+
+    suspend fun addCustomColor(color: Long) = update { current ->
+        val normalized = color or 0xFF000000L
+        if (normalized in current.customColors) current.copy(primaryColor = normalized)
+        else current.copy(customColors = current.customColors + normalized, primaryColor = normalized)
+    }
+
+    suspend fun removeCustomColor(color: Long) = update { current ->
+        val remaining = current.customColors.filterNot { it == color }
+        val primary = if (current.primaryColor == color) DEFAULT_PRIMARY_COLOR else current.primaryColor
+        current.copy(customColors = remaining, primaryColor = primary)
+    }
+
+    suspend fun setColorStyle(style: CatColorStyle) = update { it.copy(colorStyle = style) }
 
     suspend fun setMirrorEnabled(id: String, enabled: Boolean) = update { current ->
         current.copy(mirrors = current.mirrors.map { if (it.id == id) it.copy(enabled = enabled) else it })

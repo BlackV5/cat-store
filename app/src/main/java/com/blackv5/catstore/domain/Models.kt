@@ -45,6 +45,18 @@ data class AssetPin(
 @Serializable
 enum class PinState { NONE, MATCHED, STALE, INCOMPATIBLE, MISSING }
 
+/** 主题色风格（对齐 FlClash `ColorStyle`）：鲜艳保持种子色本身，柔和走 TonalSpot，单色只有明暗。 */
+@Serializable
+enum class CatColorStyle { VIVID, SOFT, MONOCHROME }
+
+/** 液态玻璃档位（对齐 FlClash `LiquidGlassMode`）：关闭 / 标准 / 极致。 */
+@Serializable
+enum class LiquidGlassMode { NONE, STANDARD, ULTRA }
+
+/** 主题色「跟随系统」的哨兵值；默认主色是 FlClash 的 iOS 蓝 #007AFF。 */
+const val FOLLOW_SYSTEM_COLOR: Long = 0L
+const val DEFAULT_PRIMARY_COLOR: Long = 0xFF007AFFL
+
 @Serializable
 data class TrackedApp(
     val packageName: String,
@@ -289,12 +301,20 @@ data class AppSettings(
     /** 定时深色的起止时刻，单位是「当天第几分钟」（22*60 = 22:00）。支持跨零点。 */
     val darkStartMinute: Int = 22 * 60,
     val darkEndMinute: Int = 7 * 60,
-    val floatingBottomBar: Boolean = false,
+    val floatingBottomBar: Boolean = true,
     /**
-     * 全局「悬浮玻璃」界面风格：顶栏变成悬浮胶囊磨砂面板、卡片半透明带阴影、底栏固定悬浮玻璃形态。
-     * 关着时是标准风格（顶栏贴边、卡片不透明、底栏按 [floatingBottomBar] 切换）。
+     * 主题色种子（ARGB，Long 避免 Int 符号问题）。[FOLLOW_SYSTEM_COLOR] 表示跟随系统壁纸取色，
+     * 默认是 FlClash 的 iOS 蓝 #007AFF。
      */
-    val floatingGlassUi: Boolean = false,
+    val primaryColor: Long = DEFAULT_PRIMARY_COLOR,
+    /** 用户在主题色里自己添加的颜色，排在预设色之后；删除只能删这一批。 */
+    val customColors: List<Long> = emptyList(),
+    val colorStyle: CatColorStyle = CatColorStyle.VIVID,
+    /**
+     * 液态玻璃材质（FlClash LiquidGlassStyle.pill）：悬浮底栏与圆形图标按钮改用 Haze 实时模糊
+     * + 高光描边 + 主色镜头；NONE 退化为实色胶囊，ULTRA 加厚模糊与高光。贴底栏不受影响。
+     */
+    val liquidGlassMode: LiquidGlassMode = LiquidGlassMode.STANDARD,
 )
 
 data class MirrorCandidate(

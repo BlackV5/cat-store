@@ -3,38 +3,50 @@ package com.blackv5.catstore.ui.components
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedIconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,7 +55,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -54,12 +65,17 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.blackv5.catstore.R
+import com.blackv5.catstore.ui.theme.catBlockColor
+import com.blackv5.catstore.ui.theme.catCardColor
+import com.blackv5.catstore.ui.theme.catFloatingBarColor
+import com.blackv5.catstore.ui.theme.isCatDark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -67,40 +83,28 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+/**
+ * FlClash 风格卡片：16dp（AppCorner.md）圆角 + 层级表面（浅色白 / 深色第一档抬升），
+ * 不加描边也不加投影 —— 层级靠底色差区分，页面是灰底、卡片是白面。
+ */
 @Composable
 fun CatCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val shape = MaterialTheme.shapes.large
-    if (LocalFloatingGlassUi.current) {
-        // 悬浮玻璃风格：半透明底 + 细边 + 轻投影，卡片从背景里「浮」起来。
-        Surface(
-            modifier = modifier.fillMaxWidth().shadow(6.dp, shape, clip = false),
-            shape = shape,
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
-            tonalElevation = 0.dp,
-            border = androidx.compose.foundation.BorderStroke(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-            ),
-            content = content,
-        )
-        return
-    }
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = shape,
-        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(16.dp),
+        color = catCardColor(),
         tonalElevation = 0.dp,
-        border = androidx.compose.foundation.BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-        ),
         content = content,
     )
 }
 
+/**
+ * 顶栏（FlClash AppBar）：20sp / 600，标题左对齐，副标题为 13sp 脚注。
+ * 顶栏背景与页面同色、无描边无玻璃，操作按钮用 40dp 圆形按钮。
+ */
 @Composable
 fun CatTopBar(
     title: String,
@@ -111,32 +115,37 @@ fun CatTopBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(start = 20.dp, end = 16.dp, top = 10.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             if (subtitle != null) {
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 1.dp),
                 )
             }
         }
         Row(
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
             content = actions,
         )
     }
 }
 
+/** 分组标题：15sp / 600、次要文字色，和行内标题左侧对齐（FlClash ListHeader）。 */
 @Composable
 fun SectionTitle(
     text: String,
@@ -144,17 +153,169 @@ fun SectionTitle(
     trailing: @Composable (() -> Unit)? = null,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().padding(start = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
         trailing?.invoke()
     }
+}
+
+/** 设置页 / 列表页的分组容器：整组一张 26dp 圆角卡片，分隔线只在卡片内缩进。 */
+@Composable
+fun CatGroup(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(26.dp))
+            .background(catCardColor()),
+        content = content,
+    )
+}
+
+@Composable
+fun CatSectionHeader(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 6.dp, top = 12.dp, bottom = 2.dp),
+    )
+}
+
+/** 分组内的发丝分隔线：从文字起始位置缩进，不顶到卡片边缘。 */
+@Composable
+fun CatDivider(startIndent: Dp = 16.dp) {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = startIndent),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+    )
+}
+
+/**
+ * 分组列表行（对应 FlClash ListRow）：15~17sp 标题 + 可选脚注，
+ * 右侧可放值标签 / 开关 / 箭头。整行可点，最小高度 52dp。
+ */
+@Composable
+fun CatListRow(
+    title: String,
+    modifier: Modifier = Modifier,
+    summary: String? = null,
+    enabled: Boolean = true,
+    onClick: (() -> Unit)? = null,
+    leading: @Composable (() -> Unit)? = null,
+    trailing: @Composable (() -> Unit)? = null,
+    chevron: Boolean = false,
+) {
+    val contentAlpha = if (enabled) 1f else 0.38f
+    val clickModifier = if (onClick != null) {
+        Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+    } else {
+        Modifier
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(clickModifier)
+            .heightIn(min = 54.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leading != null) {
+            Box(modifier = Modifier.padding(end = 12.dp), contentAlignment = Alignment.Center) {
+                leading()
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (summary != null) {
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 1.dp),
+                )
+            }
+        }
+        if (trailing != null) {
+            Spacer(modifier = Modifier.width(10.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                trailing()
+            }
+        }
+        if (chevron) {
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                modifier = Modifier.padding(start = 2.dp).size(20.dp),
+            )
+        }
+    }
+}
+
+/** FlClash 风格开关：开启轨道主色 + 白色拇指，关闭为浅灰轨道 + 白色拇指。 */
+@Composable
+fun CatSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val dark = MaterialTheme.colorScheme.isCatDark
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        modifier = modifier,
+        enabled = enabled,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = Color.White,
+            checkedTrackColor = MaterialTheme.colorScheme.primary,
+            checkedBorderColor = Color.Transparent,
+            checkedIconColor = Color.Transparent,
+            uncheckedThumbColor = Color.White,
+            uncheckedTrackColor = MaterialTheme.colorScheme.outlineVariant.copy(
+                alpha = if (dark) 0.55f else 0.95f,
+            ),
+            uncheckedBorderColor = Color.Transparent,
+            uncheckedIconColor = Color.Transparent,
+            disabledCheckedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
+            disabledUncheckedTrackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+        ),
+    )
+}
+
+/** 列表行右侧的箭头。 */
+@Composable
+fun CatChevron() {
+    Icon(
+        imageVector = Icons.Rounded.ChevronRight,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+        modifier = Modifier.size(20.dp),
+    )
 }
 
 @Composable
@@ -169,7 +330,7 @@ fun CatAvatar(
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(size * 0.32f))
+            .clip(RoundedCornerShape(size * 0.30f))
             .background(Brush.linearGradient(colors)),
         contentAlignment = Alignment.Center,
     ) {
@@ -186,7 +347,7 @@ fun CatAvatar(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(RoundedCornerShape(size * 0.32f)),
+                    .clip(RoundedCornerShape(size * 0.30f)),
             )
         }
     }
@@ -194,9 +355,6 @@ fun CatAvatar(
 
 /**
  * Cat Store 自己的图标：珊瑚底 + 白猫剪影，和桌面启动图标同一份矢量。
- *
- * 关于页以前用 [CatAvatar]（首字母 + 渐变色块）占位，跟桌面上的猫头完全不是一个东西，
- * 看起来像两个应用。这里直接用启动图标的前景矢量，改图标时也只改一处。
  *
  * 前景矢量是 108×108 的自适应图层，系统会裁到中间约 72×72 的安全区再显示，所以这里
  * 按同样比例放大一点，视觉大小才和桌面图标一致（不放大就会明显偏小、留一圈空白）。
@@ -206,7 +364,7 @@ fun CatStoreIcon(
     modifier: Modifier = Modifier,
     size: Dp = 52.dp,
 ) {
-    val shape = RoundedCornerShape(size * 0.3f)
+    val shape = RoundedCornerShape(size * 0.30f)
     Box(
         modifier = modifier
             .size(size)
@@ -234,9 +392,7 @@ private const val CatIconSafeZoneScale = 1.35f
 /** 与 `values/colors.xml` 的 `cat_icon_bg` 一致；自适应图标不能直接当图片读，只能照着画。 */
 private val CatIconBackground = Color(0xFFE8724C)
 
-/**
- * 已安装应用的图标。导入列表里用它区分「这是哪个应用」，读不到的图标回退成首字母方块。
- */
+/** 已安装应用的图标。导入列表里用它区分「这是哪个应用」，读不到的图标回退成首字母方块。 */
 @Composable
 fun PackageIcon(
     packageName: String,
@@ -293,7 +449,7 @@ private object PackageIconCache {
     }
 }
 
-/** 危险操作的统一确认框：长按删除这类不可撤销动作必须二次确认。 */
+/** 危险操作的统一确认框：FlClash 风格的圆角弹窗（28dp），操作按钮用胶囊文字按钮。 */
 @Composable
 fun CatConfirmDialog(
     title: String,
@@ -305,10 +461,12 @@ fun CatConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(28.dp),
+        containerColor = catCardColor(),
         title = {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
         },
@@ -366,7 +524,8 @@ fun StatusPill(
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
             color = content,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -411,24 +570,25 @@ fun ProgressBlock(
             )
         }
         Box(modifier = Modifier.padding(top = 6.dp)) {
+            val track = catBlockColor()
             if (fraction != null) {
                 LinearProgressIndicator(
                     progress = { fraction },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(5.dp)
+                        .height(6.dp)
                         .clip(CircleShape),
                     color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    trackColor = track,
                 )
             } else {
                 LinearProgressIndicator(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(5.dp)
+                        .height(6.dp)
                         .clip(CircleShape),
                     color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    trackColor = track,
                 )
             }
         }
@@ -450,13 +610,13 @@ fun EmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+            shape = RoundedCornerShape(22.dp),
+            color = catBlockColor(),
         ) {
-            androidx.compose.material3.Icon(
+            Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(18.dp).size(30.dp),
             )
         }
@@ -473,18 +633,18 @@ fun EmptyState(
             modifier = Modifier.padding(top = 6.dp),
         )
         if (action != null) {
-            Box(modifier = Modifier.padding(top = 16.dp)) { action() }
+            Box(modifier = Modifier.padding(top = 18.dp)) { action() }
         }
     }
 }
 
 /**
- * 统一按钮体系：全应用只有三档，尺寸与圆角固定，避免同一操作在不同页面换一种样子。
+ * 统一按钮体系（对齐 FlClash 胶囊按钮）：
  *
- * - [CatPrimaryButton]：每屏最多一个主操作（安装、更新、导入、保存）。
- * - [CatSecondaryButton]：并列或次一级操作（打开、关联、选择文件、重试）。
- * - [CatTextButton]：仅用于对话框取消、展开说明、横幅内联操作与危险操作。
- * - 纯图标操作统一用 [CatSecondaryIconButton] / [CatPrimaryIconButton]。
+ * - [CatPrimaryButton]：主色填充胶囊（安装、更新、检查更新）；
+ * - [CatSecondaryButton]：次级填充胶囊，底色取 raisedSurface（浅色白 / 深色 block）+ 发丝描边；
+ * - [CatTextButton]：文字胶囊，仅用于弹窗按钮与行内操作；
+ * - 纯图标操作统一用 40dp 圆形按钮，顶栏按钮在液态玻璃开启时自动变成玻璃圆片。
  */
 val CatButtonHeight: Dp = 40.dp
 val CatButtonHeightCompact: Dp = 34.dp
@@ -503,8 +663,15 @@ fun CatPrimaryButton(
         onClick = onClick,
         modifier = modifier.height(if (compact) CatButtonHeightCompact else CatButtonHeight),
         enabled = enabled && !loading,
-        shape = MaterialTheme.shapes.small,
-        contentPadding = PaddingValues(horizontal = if (compact) 12.dp else 18.dp),
+        shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+            disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+        ),
+        elevation = null,
+        contentPadding = PaddingValues(horizontal = if (compact) 14.dp else 20.dp),
     ) {
         CatButtonLabel(text = text, icon = icon, loading = loading)
     }
@@ -520,14 +687,33 @@ fun CatSecondaryButton(
     compact: Boolean = false,
     dropdown: Boolean = false,
 ) {
-    OutlinedButton(
+    val dark = MaterialTheme.colorScheme.isCatDark
+    Button(
         onClick = onClick,
         modifier = modifier.height(if (compact) CatButtonHeightCompact else CatButtonHeight),
         enabled = enabled,
-        shape = MaterialTheme.shapes.small,
-        contentPadding = PaddingValues(horizontal = if (compact) 12.dp else 16.dp),
+        shape = CircleShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = catFloatingBarColor(),
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            disabledContainerColor = catFloatingBarColor().copy(alpha = 0.6f),
+            disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+        ),
+        elevation = null,
+        border = BorderStroke(
+            width = 0.75.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (dark) 0.5f else 0.8f),
+        ),
+        contentPadding = PaddingValues(horizontal = if (compact) 14.dp else 18.dp),
     ) {
-        CatButtonLabel(text = text, icon = icon, loading = false, dropdown = dropdown)
+        CatButtonLabel(
+            text = text,
+            icon = icon,
+            loading = false,
+            dropdown = dropdown,
+            dropdownTint = MaterialTheme.colorScheme.onSurfaceVariant,
+            iconTint = if (dark) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -544,9 +730,12 @@ fun CatTextButton(
         onClick = onClick,
         modifier = modifier.height(CatButtonHeightCompact),
         enabled = enabled,
-        shape = MaterialTheme.shapes.small,
-        contentPadding = PaddingValues(horizontal = 10.dp),
-        colors = ButtonDefaults.textButtonColors(contentColor = color),
+        shape = CircleShape,
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        colors = ButtonDefaults.textButtonColors(
+            contentColor = color,
+            disabledContentColor = color.copy(alpha = 0.38f),
+        ),
     ) {
         CatButtonLabel(text = text, icon = icon, loading = false)
     }
@@ -559,18 +748,28 @@ fun CatSecondaryIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
 ) {
-    OutlinedIconButton(
-        onClick = onClick,
-        modifier = modifier.size(CatButtonHeightCompact),
-        enabled = enabled,
+    val glass = LocalLiquidGlass.current && LocalCatHaze.current != null
+    val shape = CircleShape
+    val background = if (glass) {
+        Modifier.catLiquidGlass(shape = shape, shadowElevation = 5.dp, rimStrength = 0.85f)
+    } else {
+        Modifier.background(catBlockColor(), shape)
+    }
+    Box(
+        modifier = modifier
+            .size(CatButtonHeight)
+            .then(background)
+            .clip(shape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        androidx.compose.material3.Icon(
+        Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = tint,
-            modifier = Modifier.size(18.dp),
+            tint = tint.copy(alpha = if (enabled) 1f else 0.38f),
+            modifier = Modifier.size(20.dp),
         )
     }
 }
@@ -583,16 +782,22 @@ fun CatPrimaryIconButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    FilledIconButton(
-        onClick = onClick,
-        modifier = modifier.size(CatButtonHeight),
-        enabled = enabled,
-        shape = MaterialTheme.shapes.small,
+    Box(
+        modifier = modifier
+            .size(CatButtonHeight)
+            .clip(CircleShape)
+            .background(
+                MaterialTheme.colorScheme.primary.copy(alpha = if (enabled) 1f else 0.38f),
+                CircleShape,
+            )
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        androidx.compose.material3.Icon(
+        Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            modifier = Modifier.size(19.dp),
+            tint = MaterialTheme.colorScheme.onPrimary.copy(alpha = if (enabled) 1f else 0.6f),
+            modifier = Modifier.size(20.dp),
         )
     }
 }
@@ -603,6 +808,8 @@ private fun CatButtonLabel(
     icon: ImageVector?,
     loading: Boolean,
     dropdown: Boolean = false,
+    dropdownTint: Color = LocalContentColor.current,
+    iconTint: Color = LocalContentColor.current,
 ) {
     if (loading) {
         CircularProgressIndicator(
@@ -611,34 +818,36 @@ private fun CatButtonLabel(
             color = LocalContentColor.current,
         )
     } else if (icon != null) {
-        androidx.compose.material3.Icon(
+        Icon(
             imageVector = icon,
             contentDescription = null,
-            modifier = Modifier.size(16.dp),
+            tint = iconTint,
+            modifier = Modifier.size(17.dp),
         )
     }
     Text(
         text = text,
         style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = if (loading || icon != null) Modifier.padding(start = 6.dp) else Modifier,
     )
     if (dropdown) {
-        // 点开是菜单的按钮：末尾一枚向下箭头，否则它的样子和「执行动作」的按钮完全一样。
-        androidx.compose.material3.Icon(
+        Icon(
             imageVector = Icons.Rounded.KeyboardArrowDown,
             contentDescription = null,
+            tint = dropdownTint,
             modifier = Modifier
                 .padding(start = 2.dp)
-                .size(16.dp),
+                .size(18.dp),
         )
     }
 }
 
 enum class CatBannerTone { Info, Warning, Error }
 
-/** 全应用统一的提示条：一段说明 + 可选的内联操作，不再各页各写一种 Surface。 */
+/** 全应用统一的提示条：16dp 圆角 + 低饱和容器色。 */
 @Composable
 fun CatBanner(
     text: String,
@@ -659,24 +868,24 @@ fun CatBanner(
     }
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(16.dp),
         color = container,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            androidx.compose.material3.Icon(
+            Icon(
                 imageVector = if (tone == CatBannerTone.Error) Icons.Rounded.ErrorOutline else Icons.Rounded.Info,
                 contentDescription = null,
                 tint = content,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(18.dp),
             )
             Text(
                 text = text,
                 style = MaterialTheme.typography.bodyMedium,
                 color = content,
-                modifier = Modifier.weight(1f).padding(start = 8.dp),
+                modifier = Modifier.weight(1f).padding(start = 8.dp, top = 4.dp, bottom = 4.dp),
             )
             if (!actionText.isNullOrEmpty() && onAction != null) {
                 CatTextButton(text = actionText, onClick = onAction, color = content)
@@ -685,7 +894,10 @@ fun CatBanner(
     }
 }
 
-/** 二级页面（详情、导入、关于）统一的返回栏，标题字号与主页面一致。 */
+/**
+ * 二级页面（详情、导入、关于）的返回栏：40dp 圆形返回按钮（液态玻璃开启时是玻璃圆片）+
+ * 20sp 标题，与主页面的大标题形成清晰的层级差。
+ */
 @Composable
 fun CatOverlayHeader(
     title: String,
@@ -696,16 +908,16 @@ fun CatOverlayHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 4.dp),
+            .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onBack) {
-            androidx.compose.material3.Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "返回",
-            )
-        }
-        Column(modifier = Modifier.weight(1f)) {
+        CatSecondaryIconButton(
+            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+            contentDescription = "返回",
+            onClick = onBack,
+            modifier = Modifier.size(CatButtonHeight),
+        )
+        Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
@@ -716,13 +928,140 @@ fun CatOverlayHeader(
             if (subtitle != null) {
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
+    }
+}
+
+/**
+ * FlClash 风格的填充输入框：16dp 圆角、次级表面底色、无描边（聚焦时主色细边）。
+ * 搜索框、链接输入、镜像地址与弹窗表单统一用它，避免 Material 默认的紫色边框和 4dp 圆角。
+ */
+@Composable
+fun CatTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    placeholder: String? = null,
+    singleLine: Boolean = false,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    supportingText: String? = null,
+    isError: Boolean = false,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+) {
+    val dark = MaterialTheme.colorScheme.isCatDark
+    val container = catBlockColor()
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier,
+        singleLine = singleLine,
+        shape = RoundedCornerShape(16.dp),
+        label = label?.let { { Text(it) } },
+        placeholder = placeholder?.let {
+            {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                )
+            }
+        },
+        leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon,
+        supportingText = supportingText?.let {
+            {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        isError = isError,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+        textStyle = MaterialTheme.typography.bodyLarge,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = container,
+            unfocusedContainerColor = container,
+            disabledContainerColor = container,
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = Color.Transparent,
+            disabledBorderColor = Color.Transparent,
+            errorBorderColor = MaterialTheme.colorScheme.error,
+            focusedLabelColor = MaterialTheme.colorScheme.primary,
+            unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            cursorColor = MaterialTheme.colorScheme.primary,
+            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+            focusedLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            unfocusedLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            focusedTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            unfocusedTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            focusedSupportingTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            unfocusedSupportingTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            errorSupportingTextColor = MaterialTheme.colorScheme.error,
+            errorContainerColor = container,
+        ),
+    )
+}
+
+/**
+ * FlClash Chip：36dp 胶囊筛选标签，选中时主色实心 + onPrimary 文字，
+ * 未选中用卡片色底 + 次要文字（与 TonalButtonSize.section 对齐）。
+ */
+@Composable
+fun CatFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+) {
+    val shape = CircleShape
+    val bg = if (selected) MaterialTheme.colorScheme.primary else catCardColor()
+    val fg = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier = modifier
+            .height(36.dp)
+            .clip(shape)
+            .background(bg)
+            .then(
+                if (selected) {
+                    Modifier
+                } else {
+                    Modifier.border(
+                        width = 0.75.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(
+                            alpha = if (MaterialTheme.colorScheme.isCatDark) 0.5f else 0.8f,
+                        ),
+                        shape = shape,
+                    )
+                },
+            )
+            .clickable(role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

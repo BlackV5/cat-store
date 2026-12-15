@@ -131,8 +131,8 @@ fun AboutScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         if (latest != null && update?.newer == true) {
                             StatusPill(
                                 text = "有新版 $latest",
-                                container = MaterialTheme.colorScheme.primaryContainer,
-                                content = MaterialTheme.colorScheme.onPrimaryContainer,
+                                container = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                content = MaterialTheme.colorScheme.primary,
                             )
                         }
                     }

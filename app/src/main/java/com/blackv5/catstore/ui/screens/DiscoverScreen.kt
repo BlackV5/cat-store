@@ -2,12 +2,14 @@ package com.blackv5.catstore.ui.screens
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -18,17 +20,15 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,8 +39,10 @@ import com.blackv5.catstore.ui.components.CatAvatar
 import com.blackv5.catstore.ui.components.CatBanner
 import com.blackv5.catstore.ui.components.CatBannerTone
 import com.blackv5.catstore.ui.components.CatCard
+import com.blackv5.catstore.ui.components.CatFilterChip
 import com.blackv5.catstore.ui.components.CatGlassScreen
 import com.blackv5.catstore.ui.components.CatPrimaryIconButton
+import com.blackv5.catstore.ui.components.CatTextField
 import com.blackv5.catstore.ui.components.CatTopBar
 import com.blackv5.catstore.ui.components.EmptyState
 
@@ -71,18 +73,24 @@ fun DiscoverScreen(state: StoreUiState, viewModel: StoreViewModel) {
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                OutlinedTextField(
+                CatTextField(
                     value = state.query,
                     onValueChange = viewModel::setQuery,
                     modifier = Modifier.weight(1f),
+                    placeholder = "搜索仓库或 owner/repo",
                     singleLine = true,
-                    shape = MaterialTheme.shapes.large,
                     leadingIcon = {
                         Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(19.dp))
                     },
                     trailingIcon = {
                         if (state.query.isNotEmpty()) {
-                            IconButton(onClick = { viewModel.setQuery("") }) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                    .clickable { viewModel.setQuery("") },
+                                contentAlignment = Alignment.Center,
+                            ) {
                                 Icon(
                                     Icons.Rounded.Close,
                                     contentDescription = "清空",
@@ -115,13 +123,13 @@ fun DiscoverScreen(state: StoreUiState, viewModel: StoreViewModel) {
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(items = suggestions, key = { it.first }) { (label, query) ->
-                    FilterChip(
+                    CatFilterChip(
+                        label = label,
                         selected = state.query == query,
                         onClick = {
                             viewModel.setQuery(query)
                             viewModel.search()
                         },
-                        label = { Text(label) },
                     )
                 }
             }
@@ -169,13 +177,13 @@ fun DiscoverScreen(state: StoreUiState, viewModel: StoreViewModel) {
 @Composable
 private fun RepoCard(repo: RepoSummary, onClick: () -> Unit) {
     CatCard(modifier = Modifier.clickable(onClick = onClick)) {
-        Row(modifier = Modifier.padding(14.dp)) {
+        Row(modifier = Modifier.padding(16.dp)) {
             CatAvatar(url = repo.avatarUrl, name = repo.owner, size = 46.dp)
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = repo.fullName,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -183,7 +191,7 @@ private fun RepoCard(repo: RepoSummary, onClick: () -> Unit) {
                 if (!repo.description.isNullOrBlank()) {
                     Text(
                         text = repo.description,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -198,18 +206,18 @@ private fun RepoCard(repo: RepoSummary, onClick: () -> Unit) {
                     Icon(
                         imageVector = Icons.Rounded.Star,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.size(13.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(14.dp),
                     )
                     Text(
                         text = "${repo.stars}",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (!repo.language.isNullOrBlank()) {
                         Text(
                             text = "· ${repo.language}",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }

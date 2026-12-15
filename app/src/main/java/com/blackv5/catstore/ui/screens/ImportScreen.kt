@@ -22,7 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,6 +51,7 @@ import com.blackv5.catstore.ui.components.CatMenuItem
 import com.blackv5.catstore.ui.components.CatMenuDivider
 import com.blackv5.catstore.ui.components.CatMenuPill
 import com.blackv5.catstore.ui.components.CatOverlayHeader
+import com.blackv5.catstore.ui.components.CatSwitch
 import com.blackv5.catstore.ui.components.CatPrimaryButton
 import com.blackv5.catstore.ui.components.CatSecondaryButton
 import com.blackv5.catstore.ui.components.CatTextButton
@@ -58,6 +59,7 @@ import com.blackv5.catstore.ui.components.PackageIcon
 import com.blackv5.catstore.ui.components.PendingLinkRow
 import com.blackv5.catstore.ui.components.PendingSelectionBar
 import com.blackv5.catstore.ui.components.StatusPill
+import com.blackv5.catstore.ui.theme.catBlockColor
 
 /**
  * 导入是一条单线流程：选应用 → 自动匹配 → 自动入库 → 看结果。
@@ -372,7 +374,7 @@ private fun ImportStartCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(checked = importState.autoImport, onCheckedChange = onToggleAuto)
+                CatSwitch(checked = importState.autoImport, onCheckedChange = onToggleAuto)
             }
         }
     }
@@ -527,7 +529,7 @@ private fun ChosenAppRow(
         if (inLibrary) {
             StatusPill(
                 text = "已在库",
-                container = MaterialTheme.colorScheme.surfaceVariant,
+                container = catBlockColor(),
                 content = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -564,6 +566,11 @@ private fun MatchRow(
                     checked = checked && !needsChoice,
                     onCheckedChange = { onToggle() },
                     enabled = !needsChoice,
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = MaterialTheme.colorScheme.primary,
+                        checkmarkColor = MaterialTheme.colorScheme.onPrimary,
+                        uncheckedColor = MaterialTheme.colorScheme.outline,
+                    ),
                 )
                 PackageIcon(packageName = item.packageName, label = item.label, size = 32.dp)
                 Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
@@ -585,20 +592,20 @@ private fun MatchRow(
                 when {
                     needsChoice -> StatusPill(
                         text = "需选择",
-                        container = MaterialTheme.colorScheme.errorContainer,
-                        content = MaterialTheme.colorScheme.onErrorContainer,
+                        container = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
+                        content = MaterialTheme.colorScheme.error,
                     )
 
                     inLibrary -> StatusPill(
                         text = "已在库",
-                        container = MaterialTheme.colorScheme.surfaceVariant,
+                        container = catBlockColor(),
                         content = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
                     else -> StatusPill(
                         text = "新增",
-                        container = MaterialTheme.colorScheme.primaryContainer,
-                        content = MaterialTheme.colorScheme.onPrimaryContainer,
+                        container = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                        content = MaterialTheme.colorScheme.primary,
                     )
                 }
             }

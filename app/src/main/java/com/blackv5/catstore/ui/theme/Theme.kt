@@ -1,5 +1,6 @@
 package com.blackv5.catstore.ui.theme
 
+import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -9,199 +10,372 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.blackv5.catstore.domain.AppSettings
+import com.blackv5.catstore.domain.CatColorStyle
+import com.blackv5.catstore.domain.DEFAULT_PRIMARY_COLOR
+import com.blackv5.catstore.domain.FOLLOW_SYSTEM_COLOR
 import com.blackv5.catstore.domain.ThemeMode
+import com.materialkolor.dynamiccolor.ColorSpec
+import com.materialkolor.dynamiccolor.DynamicColor
+import com.materialkolor.dynamiccolor.MaterialDynamicColors
+import com.materialkolor.hct.Hct
+import com.materialkolor.palettes.TonalPalette
+import com.materialkolor.scheme.DynamicScheme
+import com.materialkolor.scheme.SchemeContent
+import com.materialkolor.scheme.SchemeMonochrome
+import com.materialkolor.scheme.SchemeTonalSpot
 import kotlinx.coroutines.delay
-import top.yukonga.miuix.kmp.theme.Colors as MiuixColors
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.darkColorScheme as miuixDarkColorScheme
-import top.yukonga.miuix.kmp.theme.lightColorScheme as miuixLightColorScheme
-
-val CatCoral = Color(0xFFE8724C)
-val CatCream = Color(0xFFFBF6EE)
-val CatInk = Color(0xFF201B16)
-val CatTeal = Color(0xFF2F6F5E)
-val CatAmber = Color(0xFFB7791F)
-
-private val LightColors = lightColorScheme(
-    primary = CatCoral,
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFFFE1D4),
-    onPrimaryContainer = Color(0xFF3F1407),
-    secondary = CatTeal,
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFD7EFE6),
-    onSecondaryContainer = Color(0xFF0C2F26),
-    tertiary = CatAmber,
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFFBEBC8),
-    onTertiaryContainer = Color(0xFF3D2B05),
-    background = CatCream,
-    onBackground = CatInk,
-    surface = Color(0xFFFFFDF8),
-    onSurface = CatInk,
-    surfaceVariant = Color(0xFFF2E9DC),
-    onSurfaceVariant = Color(0xFF6D6155),
-    outline = Color(0xFFD9CCBC),
-    outlineVariant = Color(0xFFE9DFD2),
-    error = Color(0xFFB3261E),
-    onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFF9DEDC),
-    onErrorContainer = Color(0xFF410E0B),
-)
-
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFFFFB59B),
-    onPrimary = Color(0xFF4B1A07),
-    primaryContainer = Color(0xFF6B2D15),
-    onPrimaryContainer = Color(0xFFFFDBCB),
-    secondary = Color(0xFF9BD6C3),
-    onSecondary = Color(0xFF07372C),
-    secondaryContainer = Color(0xFF1C4E41),
-    onSecondaryContainer = Color(0xFFD0F2E7),
-    tertiary = Color(0xFFE8C36B),
-    onTertiary = Color(0xFF3C2E08),
-    tertiaryContainer = Color(0xFF554311),
-    onTertiaryContainer = Color(0xFFFBEBC8),
-    background = Color(0xFF17130F),
-    onBackground = Color(0xFFF2E7DC),
-    surface = Color(0xFF201B16),
-    onSurface = Color(0xFFF2E7DC),
-    surfaceVariant = Color(0xFF2E271F),
-    onSurfaceVariant = Color(0xFFD3C5B6),
-    outline = Color(0xFF8C7F71),
-    outlineVariant = Color(0xFF473E35),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005),
-    errorContainer = Color(0xFF93000A),
-    onErrorContainer = Color(0xFFFFDAD6),
-)
 
 /**
- * 纯黑（OLED）版深色：背景压到 #000000，卡片只留极小的亮度差。
+ * 视觉体系对齐 FlClash（Prism UI）：
+ * - 默认主色是 iOS 蓝 #007AFF，表面是带一点点主色色相的中性色；
+ * - 浅色页面是灰底（surfaceContainer）+ 白卡片（surfaceBright）；
+ * - 深色页面是近黑底（surface）+ 抬升卡片（surfaceContainer 15 / High 21 / Highest 27）；
+ * - 纯黑把页面压到 #000000，只保留三档容器亮度差。
  *
- * 不能简单地把所有颜色都变黑 —— 卡片、分割线、开关轨道之间没有亮度差就看不出层级，
- * 所以 surface / surfaceVariant / outline 各留一档，保证「黑得干净但结构还在」。
+ * 配色由 [buildCatColorScheme] 按 FlClash `seededColorScheme` 的算法生成：
+ * - VIVID（默认，对应 ColorStyle.vivid）：主色保持种子色本身，深色只把明度抬到 50~75；
+ * - SOFT（ColorStyle.soft）：TonalSpot，主色取色阶里的 40/80；
+ * - MONOCHROME：单色，只保留明暗。
+ * 表面色由种子色相的中性色阶按 1.5（浅色纸面）/ 3.0（深色表面）的 chroma 取出来，
+ * 深色卡片三档固定 15/21/27 的 tone，而不是 Material 默认的 12/17/22。
  */
-private val PureBlackColors = DarkColors.copy(
-    background = Color(0xFF000000),
-    surface = Color(0xFF070707),
-    surfaceVariant = Color(0xFF131313),
-    surfaceContainerLowest = Color(0xFF000000),
-    surfaceContainerLow = Color(0xFF050505),
-    surfaceContainer = Color(0xFF080808),
-    surfaceContainerHigh = Color(0xFF111111),
-    surfaceContainerHighest = Color(0xFF181818),
-    surfaceBright = Color(0xFF1D1D1D),
-    surfaceDim = Color(0xFF000000),
-    onSurface = Color(0xFFEDE5DC),
-    onSurfaceVariant = Color(0xFFC8BBAE),
-    outline = Color(0xFF6E645A),
-    outlineVariant = Color(0xFF2A2521),
-)
+private val dynamicColors = MaterialDynamicColors()
 
+private const val SURFACE_CHROMA = 3.0
+private const val PAPER_CHROMA = 1.5
+private const val PRIMARY_CONTAINER_CHROMA = 48.0
+private const val DARK_ON_SURFACE_TONE = 97.0
+private const val DARK_CARD_TONE = 15.0
+private const val DARK_BLOCK_TONE = 21.0
+private const val DARK_INSET_TONE = 27.0
+private const val MIN_ACCENT_TONE = 35.0
+private const val MAX_ACCENT_TONE = 60.0
+private const val DARK_ACCENT_LIFT = 3.0
+private const val MIN_DARK_ACCENT_TONE = 50.0
+private const val MAX_DARK_ACCENT_TONE = 75.0
+
+/** 按种子色 + 深浅 + 色彩风格生成一套 Material 3 配色（纯黑是在深色方案上再压黑表面）。 */
+internal fun buildCatColorScheme(
+    seedArgb: Int,
+    dark: Boolean,
+    style: CatColorStyle,
+    pureBlack: Boolean = false,
+): ColorScheme {
+    val source = Hct.fromInt(seedArgb)
+    val spec = ColorSpec.SpecVersion.SPEC_2021
+    val platform = DynamicScheme.Platform.PHONE
+    val scheme: DynamicScheme = when (style) {
+        CatColorStyle.VIVID -> SchemeContent(source, dark, 0.0, spec, platform)
+        CatColorStyle.SOFT -> SchemeTonalSpot(source, dark, 0.0, spec, platform)
+        CatColorStyle.MONOCHROME -> SchemeMonochrome(source, dark, 0.0, spec, platform)
+    }
+    val primaryPalette = scheme.primaryPalette
+    val containerPalette = TonalPalette.fromHueAndChroma(
+        primaryPalette.hue,
+        minOf(primaryPalette.chroma, PRIMARY_CONTAINER_CHROMA),
+    )
+    fun role(color: DynamicColor): Color = Color(color.getArgb(scheme))
+
+    // 中性角色：色相取角色自己的调色板，chroma 收到 maxChroma，深色下卡片三档用固定 tone。
+    fun neutral(color: DynamicColor, maxChroma: Double, darkTone: Double? = null): Color {
+        val palette = color.palette.invoke(scheme)
+        val tone = if (dark) darkTone ?: color.getTone(scheme) else color.getTone(scheme)
+        return Color(Hct.from(palette.hue, minOf(palette.chroma, maxChroma), tone).toInt())
+    }
+
+    val primary: Color
+    val onPrimary: Color
+    if (style == CatColorStyle.VIVID) {
+        val tone = if (dark) {
+            (source.tone + DARK_ACCENT_LIFT).coerceIn(MIN_DARK_ACCENT_TONE, MAX_DARK_ACCENT_TONE)
+        } else {
+            source.tone.coerceIn(MIN_ACCENT_TONE, MAX_ACCENT_TONE)
+        }
+        primary = if (tone == source.tone) {
+            Color(seedArgb)
+        } else {
+            Color(Hct.from(source.hue, source.chroma, tone).toInt())
+        }
+        onPrimary = if (tone <= MAX_ACCENT_TONE) {
+            Color.White
+        } else {
+            Color(TonalPalette.fromHueAndChroma(source.hue, source.chroma).tone(10))
+        }
+    } else {
+        primary = role(dynamicColors.primary())
+        onPrimary = role(dynamicColors.onPrimary())
+    }
+
+    val paperChroma = if (dark) SURFACE_CHROMA else PAPER_CHROMA
+    val surface = neutral(dynamicColors.surface(), paperChroma)
+    // 页面底色对齐 FlClash SurfaceLevel.page：浅色用灰底（surfaceContainer），深色用近黑（surface）。
+    val page = if (dark) surface else neutral(dynamicColors.surfaceContainer(), SURFACE_CHROMA)
+    val onSurface = if (dark) {
+        val palette = dynamicColors.onSurface().palette.invoke(scheme)
+        Color(Hct.from(palette.hue, palette.chroma, DARK_ON_SURFACE_TONE).toInt())
+    } else {
+        role(dynamicColors.onSurface())
+    }
+    val base = ColorScheme(
+        primary = primary,
+        onPrimary = onPrimary,
+        primaryContainer = Color(containerPalette.tone(if (dark) 30 else 90)),
+        onPrimaryContainer = Color(containerPalette.tone(if (dark) 90 else 30)),
+        inversePrimary = role(dynamicColors.inversePrimary()),
+        secondary = role(dynamicColors.secondary()),
+        onSecondary = role(dynamicColors.onSecondary()),
+        secondaryContainer = role(dynamicColors.secondaryContainer()),
+        onSecondaryContainer = role(dynamicColors.onSecondaryContainer()),
+        tertiary = role(dynamicColors.tertiary()),
+        onTertiary = role(dynamicColors.onTertiary()),
+        tertiaryContainer = role(dynamicColors.tertiaryContainer()),
+        onTertiaryContainer = role(dynamicColors.onTertiaryContainer()),
+        background = page,
+        onBackground = onSurface,
+        surface = surface,
+        onSurface = onSurface,
+        surfaceVariant = role(dynamicColors.surfaceVariant()),
+        onSurfaceVariant = role(dynamicColors.onSurfaceVariant()),
+        surfaceTint = primary,
+        inverseSurface = role(dynamicColors.inverseSurface()),
+        inverseOnSurface = role(dynamicColors.inverseOnSurface()),
+        error = role(dynamicColors.error()),
+        onError = role(dynamicColors.onError()),
+        errorContainer = role(dynamicColors.errorContainer()),
+        onErrorContainer = role(dynamicColors.onErrorContainer()),
+        outline = role(dynamicColors.outline()),
+        outlineVariant = neutral(dynamicColors.outlineVariant(), 4.0),
+        scrim = role(dynamicColors.scrim()),
+        surfaceBright = neutral(dynamicColors.surfaceBright(), paperChroma),
+        surfaceDim = neutral(dynamicColors.surfaceDim(), paperChroma),
+        surfaceContainerLowest = neutral(dynamicColors.surfaceContainerLowest(), SURFACE_CHROMA),
+        surfaceContainerLow = neutral(dynamicColors.surfaceContainerLow(), SURFACE_CHROMA),
+        surfaceContainer = neutral(
+            dynamicColors.surfaceContainer(),
+            SURFACE_CHROMA,
+            if (dark) DARK_CARD_TONE else null,
+        ),
+        surfaceContainerHigh = neutral(
+            dynamicColors.surfaceContainerHigh(),
+            SURFACE_CHROMA,
+            if (dark) DARK_BLOCK_TONE else null,
+        ),
+        surfaceContainerHighest = neutral(
+            dynamicColors.surfaceContainerHighest(),
+            SURFACE_CHROMA,
+            if (dark) DARK_INSET_TONE else null,
+        ),
+    )
+    if (!pureBlack) return base
+    // 纯黑（OLED）：页面纯黑，卡片与分组按 3 档亮度差分层，主色与其他角色沿用当前种子色。
+    return base.copy(
+        background = Color.Black,
+        surface = Color.Black,
+        surfaceDim = Color.Black,
+        surfaceBright = Color(0xFF2A2A2A),
+        surfaceContainerLowest = Color.Black,
+        surfaceContainerLow = Color(0xFF070707),
+        surfaceContainer = Color(0xFF0E0E0E),
+        surfaceContainerHigh = Color(0xFF171717),
+        surfaceContainerHighest = Color(0xFF212121),
+        surfaceVariant = Color(0xFF1B1B1B),
+    )
+}
+
+/**
+ * 把设置里的主题色换成生成配色用的种子色。
+ *
+ * [FOLLOW_SYSTEM_COLOR] 时 Android 12+ 取系统壁纸动态色的主色作为种子，低版本退回默认蓝。
+ */
+@Composable
+fun rememberThemeSeed(primaryColor: Long): Int {
+    val context = LocalContext.current
+    val fallback = DEFAULT_PRIMARY_COLOR.toInt()
+    if (primaryColor != FOLLOW_SYSTEM_COLOR) return primaryColor.toInt()
+    return remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { dynamicLightColorScheme(context).primary.toArgb() }.getOrDefault(fallback)
+        } else {
+            fallback
+        }
+    }
+}
+
+/** 对齐 Prism UI / iOS Dynamic Type 的字号与行高：顶栏 20/25，正文 15/20，脚注 13/18。 */
 private val CatTypography = Typography(
     headlineMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 28.sp,
-        lineHeight = 34.sp,
-        letterSpacing = (-0.4).sp,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
     ),
     titleLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
-        lineHeight = 26.sp,
+        lineHeight = 25.sp,
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
+        fontSize = 17.sp,
         lineHeight = 22.sp,
+    ),
+    titleSmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
     ),
     bodyLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
+        fontSize = 17.sp,
         lineHeight = 22.sp,
     ),
     bodyMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
-        fontSize = 13.5.sp,
-        lineHeight = 19.sp,
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
+    ),
+    bodySmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Normal,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
     ),
     labelLarge = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Medium,
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
+    ),
+    labelMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
         fontSize = 13.sp,
         lineHeight = 18.sp,
     ),
-    labelMedium = TextStyle(
+    labelSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.5.sp,
+        fontSize = 12.sp,
         lineHeight = 16.sp,
     ),
 )
 
+/** 圆角对齐 Prism UI：16 / 20 / 26（分组卡片），胶囊用 CircleShape 单独给。 */
 private val CatShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(30.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(26.dp),
 )
 
 /** 主题过渡时长：长到能看出「渐变」，短到不像卡住。 */
 private val ThemeTween = tween<Float>(durationMillis = 380, easing = FastOutSlowInEasing)
 
 /**
- * 主题入口：Material3 与 Miuix 两套配色一起切换。
+ * 表面层级（对应 FlClash `SurfaceLevel`）：
+ * - card：卡片 / 分组列表底色，浅色是白（surfaceBright），深色是第一档抬升（surfaceContainer）；
+ * - block：卡片里的嵌套块、底部悬浮栏，浅色是页面灰（surfaceContainer），深色是第二档；
+ * - inset：卡片内部的输入框、次级胶囊，深色是第三档（surfaceContainerHighest）。
+ */
+@Composable
+fun catCardColor(): Color = MaterialTheme.colorScheme.let {
+    if (it.isCatDark) it.surfaceContainer else it.surfaceBright
+}
+
+@Composable
+fun catBlockColor(): Color = MaterialTheme.colorScheme.let {
+    if (it.isCatDark) it.surfaceContainerHigh else it.surfaceContainer
+}
+
+@Composable
+fun catInsetColor(): Color = MaterialTheme.colorScheme.let {
+    if (it.isCatDark) it.surfaceContainerHighest else it.surfaceContainerHighest
+}
+
+@Composable
+fun catFloatingBarColor(): Color = MaterialTheme.colorScheme.let {
+    if (it.isCatDark) it.surfaceContainerHigh else it.surfaceBright
+}
+
+val ColorScheme.isCatDark: Boolean
+    get() = background.luminance() < 0.4f
+
+/**
+ * 主题入口：按当前这一帧的配色套 MaterialTheme。
  *
  * 换主题不是直接换一个配色实例（那样是「啪」地闪一下），而是把浅色 / 深色两套的每个颜色
- * 按同一个进度插值：背景、卡片、开关轨道逐帧过渡。纯黑与普通黑之间也走同一条通道，
- * 所以「偏黑一点」这种微调同样有动画。
+ * 按同一个进度插值：背景、卡片、开关轨道逐帧过渡。纯黑与普通黑之间、切换主题色与色彩风格
+ * 时也走同一条通道，所以颜色变化都是渐变而不是闪切。
  */
 @Composable
 fun CatStoreTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     pureBlack: Boolean = false,
+    primaryColor: Long = DEFAULT_PRIMARY_COLOR,
+    colorStyle: CatColorStyle = CatColorStyle.VIVID,
     content: @Composable () -> Unit,
 ) {
-    val scheme = rememberAnimatedScheme(darkTheme, pureBlack)
-    // Miuix 的配色必须整份重新推导并缓存：它没有 copy，且每帧新建会让整棵子树重建。
-    val miuixColors = remember(scheme) { catMiuixColorsFrom(scheme) }
+    val seed = rememberThemeSeed(primaryColor)
+    val light = remember(seed, colorStyle) {
+        buildCatColorScheme(seed, dark = false, style = colorStyle)
+    }
+    val dark = remember(seed, colorStyle) {
+        buildCatColorScheme(seed, dark = true, style = colorStyle)
+    }
+    val pure = remember(seed, colorStyle) {
+        buildCatColorScheme(seed, dark = true, style = colorStyle, pureBlack = true)
+    }
+    val scheme = rememberAnimatedScheme(darkTheme, pureBlack, light, dark, pure)
     MaterialTheme(colorScheme = scheme, typography = CatTypography, shapes = CatShapes) {
-        MiuixTheme(colors = miuixColors, content = content)
+        content()
     }
 }
 
 /**
- * 按「深色进度」和「纯黑进度」插值出当前这一帧的配色。
+ * 按「深色进度」「纯黑进度」和「换色进度」插值出当前这一帧的配色。
  *
- * 两级插值：先在普通深色与纯黑之间插值（浅色模式下这一步看不见），再在浅色与这个深色
- * 目标之间插值。这样不管是切深浅、还是只改深色风格，都只有一条动画在跑。
+ * 三级插值：浅色 / 深色 / 纯黑各自在换主题色时从旧配色渐变到新配色，然后先在深色与纯黑
+ * 之间插值，再在浅色与这个深色目标之间插值 —— 不管改哪一项，都只有一条动画在跑。
  */
 @Composable
-private fun rememberAnimatedScheme(darkTheme: Boolean, pureBlack: Boolean): ColorScheme {
+private fun rememberAnimatedScheme(
+    darkTheme: Boolean,
+    pureBlack: Boolean,
+    light: ColorScheme,
+    dark: ColorScheme,
+    pure: ColorScheme,
+): ColorScheme {
     val darkAmount = remember { Animatable(if (darkTheme) 1f else 0f) }
     val blackAmount = remember { Animatable(if (pureBlack) 1f else 0f) }
     LaunchedEffect(darkTheme) {
@@ -210,8 +384,33 @@ private fun rememberAnimatedScheme(darkTheme: Boolean, pureBlack: Boolean): Colo
     LaunchedEffect(pureBlack) {
         blackAmount.animateTo(if (pureBlack) 1f else 0f, ThemeTween)
     }
-    val dark = lerpScheme(DarkColors, PureBlackColors, blackAmount.value)
-    return lerpScheme(LightColors, dark, darkAmount.value)
+
+    // 换主题色 / 色彩风格：从当前看到的那一帧渐变到新配色。
+    var fromLight by remember { mutableStateOf(light) }
+    var fromDark by remember { mutableStateOf(dark) }
+    var fromPure by remember { mutableStateOf(pure) }
+    var toLight by remember { mutableStateOf(light) }
+    var toDark by remember { mutableStateOf(dark) }
+    var toPure by remember { mutableStateOf(pure) }
+    val colorAmount = remember { Animatable(1f) }
+    LaunchedEffect(light, dark, pure) {
+        if (toLight != light || toDark != dark || toPure != pure) {
+            fromLight = lerpScheme(fromLight, toLight, colorAmount.value)
+            fromDark = lerpScheme(fromDark, toDark, colorAmount.value)
+            fromPure = lerpScheme(fromPure, toPure, colorAmount.value)
+            toLight = light
+            toDark = dark
+            toPure = pure
+            colorAmount.snapTo(0f)
+            colorAmount.animateTo(1f, ThemeTween)
+        }
+    }
+    val progress = colorAmount.value
+    val currentLight = lerpScheme(fromLight, toLight, progress)
+    val currentDark = lerpScheme(fromDark, toDark, progress)
+    val currentPure = lerpScheme(fromPure, toPure, progress)
+    val darkTarget = lerpScheme(currentDark, currentPure, blackAmount.value)
+    return lerpScheme(currentLight, darkTarget, darkAmount.value)
 }
 
 /** 逐字段插值两套配色；漏掉任何一个字段都会在切换瞬间「跳」一下。 */
@@ -257,73 +456,6 @@ private fun lerpScheme(from: ColorScheme, to: ColorScheme, t: Float): ColorSchem
         surfaceContainerLow = mix(from.surfaceContainerLow, to.surfaceContainerLow),
         surfaceContainerLowest = mix(from.surfaceContainerLowest, to.surfaceContainerLowest),
     )
-}
-
-/**
- * Miuix 配色从「当前这一帧的 Material 配色」推导。
- *
- * 两套主题并存：Material3 负责布局与文字排版，Miuix 负责开关、列表行、分组卡片这些
- * 「MIUI 手感」的控件。只有两边取同一组颜色时，混排才不会显得像两个 App —— 所以这里不再
- * 各写一份常量，而是直接吃插值后的 Material 配色，动画自然就同步了。
- */
-private fun catMiuixColorsFrom(scheme: ColorScheme): MiuixColors {
-    // 动画跨过明暗中线时切换工厂：两边所有字段都是显式给的，所以切换本身不产生跳变。
-    val dark = scheme.background.luminance() < 0.35f
-    return if (dark) {
-        miuixDarkColorScheme(
-            primary = scheme.primary,
-            onPrimary = scheme.onPrimary,
-            primaryVariant = scheme.primary,
-            onPrimaryVariant = scheme.onPrimaryContainer,
-            secondary = scheme.surfaceVariant,
-            onSecondary = scheme.onSurfaceVariant,
-            secondaryVariant = scheme.surfaceVariant,
-            onSecondaryVariant = scheme.onSurface,
-            secondaryContainer = scheme.surfaceVariant,
-            onSecondaryContainer = scheme.onSurfaceVariant,
-            background = scheme.background,
-            onBackground = scheme.onBackground,
-            onBackgroundVariant = scheme.onSurfaceVariant,
-            surface = scheme.surface,
-            onSurface = scheme.onSurface,
-            surfaceVariant = scheme.surfaceVariant,
-            surfaceContainer = scheme.surface,
-            onSurfaceContainer = scheme.onSurface,
-            surfaceContainerHigh = scheme.surfaceVariant,
-            onSurfaceContainerHigh = scheme.onSurfaceVariant,
-            outline = scheme.outline,
-            dividerLine = scheme.outlineVariant,
-            error = scheme.error,
-            onError = scheme.onError,
-        )
-    } else {
-        miuixLightColorScheme(
-            primary = scheme.primary,
-            onPrimary = scheme.onPrimary,
-            primaryVariant = scheme.primary,
-            onPrimaryVariant = scheme.onPrimaryContainer,
-            secondary = scheme.surfaceVariant,
-            onSecondary = scheme.onSurfaceVariant,
-            secondaryVariant = scheme.surfaceVariant,
-            onSecondaryVariant = scheme.onSurface,
-            secondaryContainer = scheme.surfaceVariant,
-            onSecondaryContainer = scheme.onSurfaceVariant,
-            background = scheme.background,
-            onBackground = scheme.onBackground,
-            onBackgroundVariant = scheme.onSurfaceVariant,
-            surface = scheme.surface,
-            onSurface = scheme.onSurface,
-            surfaceVariant = scheme.surfaceVariant,
-            surfaceContainer = scheme.surface,
-            onSurfaceContainer = scheme.onSurface,
-            surfaceContainerHigh = scheme.surfaceVariant,
-            onSurfaceContainerHigh = scheme.onSurfaceVariant,
-            outline = scheme.outline,
-            dividerLine = scheme.outlineVariant,
-            error = scheme.error,
-            onError = scheme.onError,
-        )
-    }
 }
 
 /**
@@ -378,4 +510,3 @@ fun formatMinuteOfDay(minuteOfDay: Int): String {
     val clamped = minuteOfDay.coerceIn(0, 24 * 60 - 1)
     return "%02d:%02d".format(clamped / 60, clamped % 60)
 }
-

@@ -15,11 +15,13 @@ import com.blackv5.catstore.diagnostics.Diagnostics
 import com.blackv5.catstore.domain.AssetIdentity
 import com.blackv5.catstore.domain.AssetPicker
 import com.blackv5.catstore.domain.AutoMatchItem
+import com.blackv5.catstore.domain.CatColorStyle
 import com.blackv5.catstore.domain.DarkStyle
 import com.blackv5.catstore.domain.DownloadProgress
 import com.blackv5.catstore.domain.ImportCandidate
 import com.blackv5.catstore.domain.ImportReport
 import com.blackv5.catstore.domain.InstallOutcome
+import com.blackv5.catstore.domain.LiquidGlassMode
 import com.blackv5.catstore.domain.MirrorSetting
 import com.blackv5.catstore.domain.PinState
 import com.blackv5.catstore.domain.ReleaseAsset
@@ -872,8 +874,24 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         viewModelScope.launch { graph.settings.setFloatingBottomBar(enabled) }
     }
 
-    fun setFloatingGlassUi(enabled: Boolean) {
-        viewModelScope.launch { graph.settings.setFloatingGlassUi(enabled) }
+    fun setLiquidGlassMode(mode: LiquidGlassMode) {
+        viewModelScope.launch { graph.settings.setLiquidGlassMode(mode) }
+    }
+
+    fun setPrimaryColor(color: Long) {
+        viewModelScope.launch { graph.settings.setPrimaryColor(color) }
+    }
+
+    fun addCustomColor(color: Long) {
+        viewModelScope.launch { graph.settings.addCustomColor(color) }
+    }
+
+    fun removeCustomColor(color: Long) {
+        viewModelScope.launch { graph.settings.removeCustomColor(color) }
+    }
+
+    fun setColorStyle(style: CatColorStyle) {
+        viewModelScope.launch { graph.settings.setColorStyle(style) }
     }
 
     fun setMirrorEnabled(id: String, enabled: Boolean) {

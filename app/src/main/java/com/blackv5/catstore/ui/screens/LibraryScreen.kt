@@ -2,6 +2,7 @@ package com.blackv5.catstore.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -11,10 +12,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
@@ -75,6 +78,7 @@ import com.blackv5.catstore.ui.components.PendingLinkRow
 import com.blackv5.catstore.ui.components.PendingSelectionBar
 import com.blackv5.catstore.ui.components.ProgressBlock
 import com.blackv5.catstore.ui.components.SectionTitle
+import com.blackv5.catstore.ui.theme.catBlockColor
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -349,8 +353,11 @@ private fun OverviewCard(
     onPending: () -> Unit,
 ) {
     CatCard {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Metric(
                     value = updates.toString(),
                     label = "可更新",
@@ -372,10 +379,7 @@ private fun OverviewCard(
                 )
             }
 
-            HorizontalDivider(
-                modifier = Modifier.padding(vertical = 14.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-            )
+            Spacer(modifier = Modifier.height(12.dp))
 
             CatPrimaryButton(
                 // 进度直接写在按钮上，比顶部再加一条横幅更直观，也不会挤动下面的列表。
@@ -403,7 +407,10 @@ private fun Metric(
 ) {
     val color = accent ?: MaterialTheme.colorScheme.onSurface
     Column(
-        modifier = if (onClick != null) modifier.clickable(onClick = onClick) else modifier,
+        modifier = (if (onClick != null) modifier.clickable(onClick = onClick) else modifier)
+            .clip(RoundedCornerShape(14.dp))
+            .background(catBlockColor())
+            .padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
@@ -413,9 +420,9 @@ private fun Metric(
         )
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 2.dp),
+            modifier = Modifier.padding(top = 1.dp),
         )
     }
 }
@@ -470,7 +477,7 @@ private fun LibraryCard(
                 )
             },
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CatAvatar(url = app.iconUrl, name = app.displayName, size = 44.dp)
                 Spacer(modifier = Modifier.width(12.dp))
@@ -599,7 +606,7 @@ private fun LibraryCard(
                     Text(
                         text = "安装完成",
                         style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.secondary,
+                        color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
@@ -739,7 +746,7 @@ private fun VersionLine(
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = text,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = color,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -779,37 +786,36 @@ private fun LockRow(
 ) {
     val pin = app.pin
     val pinnedLabel = app.pinLabel ?: "跟随最新 Release"
-    Surface(
-        modifier = modifier.fillMaxWidth().clickable(onClick = onPickAsset),
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(catBlockColor())
+            .clickable(onClick = onPickAsset)
+            .padding(start = 12.dp, end = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.padding(start = 10.dp, end = 2.dp, top = 1.dp, bottom = 1.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = if (pin != null) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                contentDescription = null,
-                tint = if (pin != null) {
-                    MaterialTheme.colorScheme.tertiary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier.size(14.dp),
-            )
-            Text(
-                text = pinnedLabel,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(start = 6.dp, end = 4.dp),
-            )
-            CatTextButton(
-                text = if (pin != null) "解锁" else "锁定",
-                onClick = if (pin != null) onUnlock else onPickAsset,
-            )
-        }
+        Icon(
+            imageVector = if (pin != null) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+            contentDescription = null,
+            tint = if (pin != null) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.size(15.dp),
+        )
+        Text(
+            text = pinnedLabel,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(start = 8.dp, end = 4.dp),
+        )
+        CatTextButton(
+            text = if (pin != null) "解锁" else "锁定",
+            onClick = if (pin != null) onUnlock else onPickAsset,
+        )
     }
 }

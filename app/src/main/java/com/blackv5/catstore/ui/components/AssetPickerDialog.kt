@@ -16,9 +16,11 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.blackv5.catstore.ui.theme.catBlockColor
+import com.blackv5.catstore.ui.theme.catCardColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -41,11 +43,11 @@ fun AssetPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
 
     Dialog(onDismissRequest = viewModel::closeAssetPicker) {
         Surface(
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(28.dp),
+            color = catCardColor(),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+            Column(modifier = Modifier.padding(20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -61,14 +63,16 @@ fun AssetPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    IconButton(onClick = viewModel::closeAssetPicker) {
-                        Icon(Icons.Rounded.Close, contentDescription = "关闭")
-                    }
+                    CatSecondaryIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "关闭",
+                        onClick = viewModel::closeAssetPicker,
+                    )
                 }
 
                 Text(
                     text = "锁定后，后续更新只下载这个文件；标有「不兼容本机」的文件无法在本机安装。",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
                 )
@@ -131,7 +135,7 @@ fun AssetPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                                             abi?.let {
                                                 StatusPill(
                                                     text = it,
-                                                    container = MaterialTheme.colorScheme.surfaceVariant,
+                                                    container = catBlockColor(),
                                                     content = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
                                             }
@@ -140,15 +144,15 @@ fun AssetPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                                             if (!fits) {
                                                 StatusPill(
                                                     text = "不兼容本机",
-                                                    container = MaterialTheme.colorScheme.errorContainer,
-                                                    content = MaterialTheme.colorScheme.onErrorContainer,
+                                                    container = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
+                                                    content = MaterialTheme.colorScheme.error,
                                                 )
                                             }
                                             if (locked) {
                                                 Text(
                                                     text = "当前锁定",
                                                     style = MaterialTheme.typography.labelMedium,
-                                                    color = MaterialTheme.colorScheme.tertiary,
+                                                    color = MaterialTheme.colorScheme.primary,
                                                 )
                                             }
                                         }
@@ -157,13 +161,14 @@ fun AssetPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                                         Icon(
                                             imageVector = Icons.Rounded.CheckCircle,
                                             contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.tertiary,
+                                            tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(18.dp),
                                         )
                                     }
                                 }
                                 HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                    thickness = 0.5.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                                 )
                             }
                         }

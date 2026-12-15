@@ -17,12 +17,14 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CheckboxDefaults
+import com.blackv5.catstore.ui.theme.catBlockColor
+import com.blackv5.catstore.ui.theme.catCardColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -57,11 +59,11 @@ fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
 
     Dialog(onDismissRequest = viewModel::closeAppPicker) {
         Surface(
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(28.dp),
+            color = catCardColor(),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+            Column(modifier = Modifier.padding(20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -79,23 +81,31 @@ fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    IconButton(onClick = viewModel::closeAppPicker) {
-                        Icon(Icons.Rounded.Close, contentDescription = "关闭")
-                    }
+                    CatSecondaryIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "关闭",
+                        onClick = viewModel::closeAppPicker,
+                    )
                 }
 
-                OutlinedTextField(
+                CatTextField(
                     value = importState.pickerFilter,
                     onValueChange = viewModel::setPickerFilter,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    placeholder = "搜索应用名称或包名",
                     singleLine = true,
-                    shape = MaterialTheme.shapes.large,
                     leadingIcon = {
                         Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                     },
                     trailingIcon = {
                         if (importState.pickerFilter.isNotEmpty()) {
-                            IconButton(onClick = { viewModel.setPickerFilter("") }) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .clickable { viewModel.setPickerFilter("") },
+                                contentAlignment = Alignment.Center,
+                            ) {
                                 Icon(Icons.Rounded.Close, contentDescription = "清空", modifier = Modifier.size(17.dp))
                             }
                         }
@@ -106,10 +116,10 @@ fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                     modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    FilterChip(
+                    CatFilterChip(
+                        label = "仅看未导入",
                         selected = onlyNew,
                         onClick = { onlyNew = !onlyNew },
-                        label = { Text("仅看未导入") },
                     )
                     Box(modifier = Modifier.weight(1f))
                     if (importState.installedLoading) {
@@ -152,13 +162,18 @@ fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                                     .clickable(enabled = !inLibrary) {
                                         viewModel.togglePickerDraft(app.packageName)
                                     }
-                                    .padding(vertical = 4.dp),
+                                    .padding(vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Checkbox(
                                     checked = checked,
                                     onCheckedChange = null,
                                     enabled = !inLibrary,
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = MaterialTheme.colorScheme.primary,
+                                        checkmarkColor = MaterialTheme.colorScheme.onPrimary,
+                                        uncheckedColor = MaterialTheme.colorScheme.outline,
+                                    ),
                                 )
                                 PackageIcon(
                                     packageName = app.packageName,
@@ -168,7 +183,7 @@ fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                                 Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
                                     Text(
                                         text = app.label,
-                                        style = MaterialTheme.typography.titleMedium,
+                                        style = MaterialTheme.typography.titleSmall,
                                         color = if (inLibrary) {
                                             MaterialTheme.colorScheme.onSurfaceVariant
                                         } else {
@@ -189,7 +204,7 @@ fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                                     Box(modifier = Modifier.width(8.dp))
                                     StatusPill(
                                         text = "已在库",
-                                        container = MaterialTheme.colorScheme.surfaceVariant,
+                                        container = catBlockColor(),
                                         content = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }

@@ -1,5 +1,6 @@
 package com.blackv5.catstore.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -27,12 +28,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.blackv5.catstore.ui.theme.catCardColor
+import com.blackv5.catstore.ui.theme.isCatDark
 import dev.chrisbanes.haze.HazeDefaults
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
@@ -45,8 +53,8 @@ import dev.chrisbanes.haze.rememberHazeState
  *
  * Haze 的工作原理是「把某一层内容录进 GraphicsLayer，再用 RenderEffect 做高斯模糊贴在浮层背后」，
  * 所以必须有「内容层」和「浮层」两个角色：
- * - 页面内容挂 [catHazeSource]，成为模糊源；
- * - 顶部栏挂 [catGlass]，把背后的内容模糊后画在自己下面。
+ * - 页面列表挂 [catHazeSource]，成为模糊源；
+ * - 底部玻璃导航栏 / 顶栏玻璃按钮挂 [catLiquidGlass]，把背后的内容模糊后画在自己下面。
  *
  * 平台差异：真实模糊需要 Android 12（API 31）的 RenderEffect。更低版本
  * [HazeDefaults.blurEnabled] 返回 false，此时直接把源状态置空，浮层退化成不透明底色 ——
@@ -55,24 +63,16 @@ import dev.chrisbanes.haze.rememberHazeState
 val LocalCatHaze = compositionLocalOf<HazeState?> { null }
 
 /**
- * 全局「悬浮玻璃」界面风格开关（由设置页切换）。
+ * 全局「液态玻璃」开关（对应 FlClash 的 Liquid Glass）。
  *
- * 标准风格里顶栏贴着屏幕顶边、卡片不透明；打开后顶栏变成四角圆润的悬浮磨砂面板，
- * 卡片带半透明底色、细高光边与阴影，底部导航固定为悬浮玻璃形态。
+ * 打开时底部悬浮导航栏和顶栏图标按钮使用 Haze 真实模糊 + 高光描边的玻璃材质；
+ * 关闭时它们退回普通的实色浮层（与 FlClash 关闭液态玻璃后的观感一致）。
+ * 卡片与页面本身保持 FlClash 的层级表面，不做半透明处理 —— 玻璃只出现在浮层控件上。
  */
-val LocalFloatingGlassUi = compositionLocalOf { false }
+val LocalLiquidGlass = compositionLocalOf { true }
 
-/** 悬浮玻璃面板：外投影 + 裁剪磨砂 + 高光描边。 */
-@Composable
-fun Modifier.catFloatingGlassPanel(
-    shape: Shape,
-    alpha: Float = 0.58f,
-    elevation: Dp = 10.dp,
-    blur: Boolean = true,
-): Modifier = this
-    .shadow(elevation = elevation, shape = shape, clip = false)
-    .catGlass(shape = shape, alpha = alpha, blur = blur)
-    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), shape)
+/** 液态玻璃的「极致」档：更厚的模糊、更亮的边缘高光。只在 [LocalLiquidGlass] 为 true 时有意义。 */
+val LocalLiquidGlassUltra = compositionLocalOf { false }
 
 @Composable
 fun rememberCatHazeState(): HazeState? {
@@ -88,47 +88,100 @@ fun Modifier.catHazeSource(): Modifier {
 }
 
 /**
- * 玻璃材质：裁剪 → 模糊 → 底色。
+ * 液态玻璃材质（对齐 FlClash `LiquidGlassStyle.pill` 与 iOS 26 的观感）：
  *
- * 顺序不能反：clip 必须在 hazeEffect 之前，否则模糊结果是个不带圆角的方块。
+ * 1. 外部柔和投影（黑 8%，大半径，低透明度，避免「脏」）；
+ * 2. Haze 高斯模糊 + 低噪点，底色保持高透：浅色是 55% 的 #F4F4F4，深色是 50% 的抬升表面；
+ * 3. 细高光描边：顶部亮、底部淡的垂直渐变，模拟玻璃边缘的全反射；
+ * 4. 顶部内侧一层极淡的镜面高光，让玻璃有厚度而不遮住下方内容。
  *
- * [blur] 为 false 时只画半透明底色，不挂 RenderEffect —— 底部导航这种「一直压在滚动内容上方」
- * 的浮层用它：模糊层每帧都要跟着源内容重新录制，滚动时会出现明暗跳变（闪烁），
- * 而静止的半透明材质同样有磨砂观感，且不会掉帧。
+ * [blurRadius] 默认 20dp：FlClash 的药丸玻璃 hazeBlur 约 15.6，这里略大一点让内容透得更柔；
+ * [noise] 保留 0.10 的细微颗粒，既不会像之前逐帧闪烁，也避免纯黑的模糊看起来像塑料。
  */
 @Composable
-fun Modifier.catGlass(
-    shape: Shape = RoundedCornerShape(0.dp),
-    radius: Dp = 24.dp,
-    alpha: Float = 0.62f,
-    blur: Boolean = true,
+fun Modifier.catLiquidGlass(
+    shape: Shape,
+    tintAlpha: Float? = null,
+    blurRadius: Dp = 20.dp,
+    rimStrength: Float = 1f,
+    shadowElevation: Dp = 8.dp,
+    noise: Float = 0.10f,
 ): Modifier {
     val state = LocalCatHaze.current
-    val surface = MaterialTheme.colorScheme.surface
-    val background = MaterialTheme.colorScheme.background
-    var modifier = this.clip(shape)
-    modifier = if (state != null && blur) {
-        modifier.hazeEffect(state) {
-            backgroundColor = surface.copy(alpha = alpha)
-            blurRadius = radius
-            // 噪点是逐帧叠加的纹理，滚动时会被读成「闪」；玻璃本身靠模糊就够，这里关掉。
-            noiseFactor = 0f
-            tints = listOf(HazeTint(background.copy(alpha = 0.16f)))
-            fallbackTint = HazeTint(surface.copy(alpha = 0.97f))
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.isCatDark
+    val ultra = LocalLiquidGlassUltra.current
+    val card = catCardColor()
+    val glassTint = if (dark) {
+        scheme.surfaceContainerHigh.copy(alpha = tintAlpha ?: 0.50f)
+    } else {
+        Color(0xFFF4F4F4).copy(alpha = tintAlpha ?: 0.55f)
+    }.let { if (ultra) it.copy(alpha = (it.alpha + 0.07f).coerceAtMost(0.82f)) else it }
+    val effectiveBlur = if (ultra) blurRadius * 1.45f else blurRadius
+    val effectiveRim = rimStrength * if (ultra) 1.25f else 1f
+    val effectiveElevation = if (ultra) shadowElevation * 1.35f else shadowElevation
+    var modifier = this
+    if (effectiveElevation > 0.dp) {
+        modifier = modifier.shadow(
+            elevation = effectiveElevation,
+            shape = shape,
+            clip = false,
+            ambientColor = Color.Black.copy(alpha = if (dark) 0.28f else 0.10f),
+            spotColor = Color.Black.copy(alpha = if (dark) 0.28f else 0.10f),
+        )
+    }
+    modifier = modifier.clip(shape)
+    modifier = if (state != null) {
+        modifier.hazeEffect(state = state) {
+            backgroundColor = glassTint
+            this.blurRadius = effectiveBlur
+            noiseFactor = noise
+            tints = listOf(
+                HazeTint(
+                    if (dark) Color.White.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.14f),
+                ),
+            )
+            fallbackTint = HazeTint(card.copy(alpha = 0.97f))
         }
     } else {
-        modifier.background(surface.copy(alpha = if (blur) 0.98f else 0.93f))
+        modifier.background(card.copy(alpha = 0.96f))
     }
+    val rim = if (dark) 0.42f * effectiveRim else 0.72f * effectiveRim
+    val sheen = (if (dark) 0.05f else 0.09f) * if (ultra) 1.5f else 1f
     return modifier
+        .border(
+            width = 1.dp,
+            brush = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = rim),
+                0.5f to Color.White.copy(alpha = rim * 0.28f),
+                1f to Color.White.copy(alpha = rim * 0.16f),
+            ),
+            shape = shape,
+        )
+        .drawWithContent {
+            drawContent()
+            // 顶部镜面高光：只在顶部薄薄一层，向下迅速消失。
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = sheen),
+                    0.42f to Color.Transparent,
+                    startY = 0f,
+                    endY = size.height,
+                ),
+                topLeft = Offset.Zero,
+                size = Size(size.width, size.height),
+            )
+        }
 }
 
 /**
- * 带「毛玻璃顶栏」的列表页骨架：列表是模糊源，顶栏浮在它上面。
+ * 带 FlClash 风格顶栏的列表页骨架。
  *
- * 顶栏高度用 [onSizeChanged] 量出来，再回填列表的顶部内边距 —— 这样顶栏内容（标题 + 副标题、
- * 或返回栏）怎么变都不用手写魔数高度。
+ * 页面使用层级表面（浅色灰底、深色近黑底），顶栏和页面同色、不描边也不加投影；
+ * 内容列表从顶栏下方 12dp 开始，顶栏高度用 [onSizeChanged] 量出来回填内边距，
+ * 这样标题 / 返回栏怎么变都不用手写魔数高度。
  *
- * 沉浸式：顶栏玻璃一直画到状态栏下面（内容靠 [statusBarsPadding] 让位），列表底部额外让出
+ * 沉浸式：顶栏铺到状态栏下面（内容靠 [statusBarsPadding] 让位），列表底部额外让出
  * 导航栏高度，否则最后一项会被小横条盖住。
  */
 @Composable
@@ -136,7 +189,7 @@ fun CatGlassScreen(
     header: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     horizontalPadding: Dp = 20.dp,
-    topPadding: Dp = 2.dp,
+    topPadding: Dp = 4.dp,
     bottomPadding: Dp = 128.dp,
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(10.dp),
     content: LazyListScope.() -> Unit,
@@ -147,9 +200,9 @@ fun CatGlassScreen(
     val navigationBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // 横滑分页时页面会离开组合；用 saveable 的列表状态，滑回来还是原来的滚动位置。
     val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    val pageColor = MaterialTheme.colorScheme.background
 
-    val floatingUi = LocalFloatingGlassUi.current
-    Box(modifier.fillMaxSize()) {
+    Box(modifier.fillMaxSize().background(pageColor)) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().catHazeSource(),
@@ -167,55 +220,10 @@ fun CatGlassScreen(
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .onSizeChanged { headerHeightPx = it.height }
-                .then(
-                    if (floatingUi) {
-                        // 悬浮风格：面板四周留白、浮在状态栏下方，高度里含状态栏让位，
-                        // 列表顶部内边距同样取这个测量值，标题不会被面板压住。
-                        Modifier
-                            .padding(horizontal = 14.dp)
-                            .statusBarsPadding()
-                            .padding(top = 8.dp, bottom = 6.dp)
-                    } else {
-                        Modifier
-                    },
-                ),
+                .background(pageColor)
+                .statusBarsPadding(),
         ) {
-            if (floatingUi) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .catFloatingGlassPanel(shape = RoundedCornerShape(26.dp), alpha = 0.6f, elevation = 10.dp),
-                ) {
-                    header()
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .catGlass(shape = RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp), alpha = 0.66f),
-                ) {
-                    // 玻璃覆盖状态栏区域，内容下移，观感上「顶栏是透明的」。
-                    Box(modifier = Modifier.statusBarsPadding()) {
-                        header()
-                    }
-                }
-            }
+            header()
         }
     }
-}
-
-/**
- * 浮在滚动内容之上的不透明材质（底部导航用）。
- *
- * 不用模糊：底部导航会在滑动过程中反复重新录制模糊层，表现为连续闪烁；
- * 这里用轻微透明的 surface + 顶部发丝线，观感接近磨砂且完全静止。
- */
-@Composable
-fun Modifier.catQuietGlass(shape: Shape = RoundedCornerShape(0.dp)): Modifier {
-    val surface = MaterialTheme.colorScheme.surface
-    val outline = MaterialTheme.colorScheme.outlineVariant
-    return this
-        .clip(shape)
-        .background(surface.copy(alpha = 0.94f))
-        .border(1.dp, outline.copy(alpha = 0.55f), shape)
 }

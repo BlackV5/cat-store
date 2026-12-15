@@ -75,6 +75,7 @@ import com.blackv5.catstore.ui.components.EmptyState
 import com.blackv5.catstore.ui.components.ProgressBlock
 import com.blackv5.catstore.ui.components.SectionTitle
 import com.blackv5.catstore.ui.components.StatusPill
+import com.blackv5.catstore.ui.theme.catBlockColor
 import com.blackv5.catstore.ui.components.formatBytes
 import com.blackv5.catstore.ui.components.formatDate
 import com.blackv5.catstore.ui.components.markdownPreview
@@ -253,7 +254,7 @@ private fun HeroCard(
                         Icon(
                             imageVector = Icons.Rounded.Star,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.tertiary,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(13.dp),
                         )
                         Text(
@@ -270,9 +271,11 @@ private fun HeroCard(
                         }
                     }
                 }
-                IconButton(onClick = { menuOpen = true }) {
-                    Icon(Icons.Rounded.MoreVert, contentDescription = "更多操作")
-                }
+                CatSecondaryIconButton(
+                    icon = Icons.Rounded.MoreVert,
+                    contentDescription = "更多操作",
+                    onClick = { menuOpen = true },
+                )
                 CatDropdownMenu(
                     expanded = menuOpen,
                     onDismissRequest = { menuOpen = false },
@@ -335,7 +338,7 @@ private fun HeroCard(
                                     CatMenuPill(
                                         text = if (tracked.fallbackToOlderReleases) "开" else "关",
                                         color = if (tracked.fallbackToOlderReleases) {
-                                            MaterialTheme.colorScheme.secondary
+                                            MaterialTheme.colorScheme.primary
                                         } else {
                                             MaterialTheme.colorScheme.onSurfaceVariant
                                         },
@@ -400,7 +403,8 @@ private fun HeroCard(
             if (tracked != null) {
                 HorizontalDivider(
                     modifier = Modifier.padding(vertical = 12.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
@@ -561,7 +565,7 @@ private fun DownloadStatusCard(
                 is DownloadView.Done -> Text(
                     text = "安装完成",
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.secondary,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
         }
@@ -585,11 +589,11 @@ private fun ReleaseSection(
     val pinKey = tracked?.pin?.effectiveKey()
 
     CatCard {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = release.tag,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -598,8 +602,8 @@ private fun ReleaseSection(
                 if (UpdateResolver.isPrereleaseRelease(release)) {
                     StatusPill(
                         text = "预发布",
-                        container = MaterialTheme.colorScheme.tertiaryContainer,
-                        content = MaterialTheme.colorScheme.onTertiaryContainer,
+                        container = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                        content = MaterialTheme.colorScheme.primary,
                     )
                 }
                 Text(
@@ -612,7 +616,7 @@ private fun ReleaseSection(
             if (release.title != release.tag && release.title.isNotBlank()) {
                 Text(
                     text = release.title,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -662,6 +666,7 @@ private fun ReleaseSection(
                 apks.forEach { asset ->
                     HorizontalDivider(
                         modifier = Modifier.padding(top = 10.dp),
+                        thickness = 0.5.dp,
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                     )
                     AssetRow(
@@ -710,7 +715,7 @@ private fun AssetRow(
                 AssetIdentity.abiOf(asset.name)?.let { abi ->
                     StatusPill(
                         text = abi,
-                        container = MaterialTheme.colorScheme.surfaceVariant,
+                        container = catBlockColor(),
                         content = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -718,13 +723,13 @@ private fun AssetRow(
                     Icon(
                         imageVector = Icons.Rounded.Lock,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.tertiary,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(12.dp),
                     )
                     Text(
                         text = "已锁定",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.tertiary,
+                        color = MaterialTheme.colorScheme.primary,
                     )
                 }
             }
@@ -746,7 +751,7 @@ private fun AssetRow(
                     contentDescription = if (pinned) "已锁定" else "锁定此文件",
                     onClick = onLock,
                     tint = if (pinned) {
-                        MaterialTheme.colorScheme.tertiary
+                        MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },

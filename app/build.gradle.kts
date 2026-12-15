@@ -118,9 +118,8 @@ dependencies {
 
     // 毛玻璃：Haze 用 RenderEffect 抓取背后图层做真实模糊（API 31+，低版本自动降级）。
     implementation("dev.chrisbanes.haze:haze:1.7.2")
-    // Miuix 组件库：开关、列表行、分组卡片等控件统一观感。
-    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.1")
-    implementation("top.yukonga.miuix.kmp:miuix-icons:0.9.1")
+    // 主题色生成：按种子色生成 Material 3 色阶（与 FlClash / Prism UI 同一套算法）。
+    implementation("com.materialkolor:material-color-utilities-android:4.1.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

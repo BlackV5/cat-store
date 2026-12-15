@@ -16,8 +16,9 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.blackv5.catstore.ui.theme.catCardColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -41,11 +42,11 @@ fun LinkRepoDialog(state: StoreUiState, viewModel: StoreViewModel) {
 
     Dialog(onDismissRequest = viewModel::closeLink) {
         Surface(
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(28.dp),
+            color = catCardColor(),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+            Column(modifier = Modifier.padding(20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -61,22 +62,23 @@ fun LinkRepoDialog(state: StoreUiState, viewModel: StoreViewModel) {
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    IconButton(onClick = viewModel::closeLink) {
-                        Icon(Icons.Rounded.Close, contentDescription = "关闭")
-                    }
+                    CatSecondaryIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "关闭",
+                        onClick = viewModel::closeLink,
+                    )
                 }
 
-                OutlinedTextField(
+                CatTextField(
                     value = importState.linkInput,
                     onValueChange = viewModel::setLinkInput,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    placeholder = "owner/repo 或 GitHub 链接",
                     singleLine = true,
                     leadingIcon = {
                         Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                     },
-                    supportingText = {
-                        Text("粘贴 owner/repo 或 GitHub 链接，也可以输入名称检索")
-                    },
+                    supportingText = "粘贴 owner/repo 或 GitHub 链接，也可以输入名称检索",
                     isError = error != null,
                 )
 
@@ -110,20 +112,20 @@ fun LinkRepoDialog(state: StoreUiState, viewModel: StoreViewModel) {
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { viewModel.applyLink(repo.owner, repo.name) }
-                                    .padding(vertical = 8.dp),
+                                    .padding(vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = repo.fullName,
-                                        style = MaterialTheme.typography.titleMedium,
+                                        style = MaterialTheme.typography.titleSmall,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
                                         text = repo.description ?: "${repo.stars}★",
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -131,7 +133,7 @@ fun LinkRepoDialog(state: StoreUiState, viewModel: StoreViewModel) {
                                 }
                                 Text(
                                     text = "${repo.stars}★",
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
