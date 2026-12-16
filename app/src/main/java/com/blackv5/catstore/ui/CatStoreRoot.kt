@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -94,12 +95,12 @@ import com.blackv5.catstore.ui.components.LinkRepoDialog
 import com.blackv5.catstore.ui.components.LocalCatBackdrop
 import com.blackv5.catstore.ui.components.LocalLiquidGlass
 import com.blackv5.catstore.ui.components.LocalLiquidGlassUltra
+import com.blackv5.catstore.ui.components.catLensGlass
 import com.blackv5.catstore.ui.components.catLiquidGlass
 import com.blackv5.catstore.ui.screens.AboutScreen
 import com.blackv5.catstore.ui.screens.DetailScreen
 import com.blackv5.catstore.ui.screens.DiagnosticsScreen
 import com.blackv5.catstore.ui.screens.DiscoverScreen
-import com.blackv5.catstore.ui.screens.DiscoverSearchScreen
 import com.blackv5.catstore.ui.screens.ImportScreen
 import com.blackv5.catstore.ui.screens.LibraryScreen
 import com.blackv5.catstore.ui.screens.SettingsScreen
@@ -112,6 +113,7 @@ import com.blackv5.catstore.ui.theme.isCatDark
 import com.blackv5.catstore.ui.theme.rememberDarkTheme
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlinx.coroutines.launch
 import kotlin.math.max
 
 @Composable
@@ -284,8 +286,6 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
                                     Overlay.Diagnostics -> DiagnosticsScreen(viewModel = viewModel)
 
                                     Overlay.Theme -> ThemeScreen(state = state, viewModel = viewModel)
-
-                                    Overlay.DiscoverSearch -> DiscoverSearchScreen(state = state, viewModel = viewModel)
                                 }
                             }
                         }
@@ -374,7 +374,6 @@ private fun Overlay.routeKey(): String = when (this) {
     Overlay.About -> "about"
     Overlay.Diagnostics -> "diagnostics"
     Overlay.Theme -> "theme"
-    Overlay.DiscoverSearch -> "discover-search"
 }
 
 private data class DockDestination(
@@ -433,7 +432,7 @@ private fun CatBottomBar(
                 dockDestinations.forEach { destination ->
                     DockItem(
                         destination = destination,
-                        selected = selected == destination.tab,
+                        highlighted = selected == destination.tab,
                         onClick = { onSelect(destination.tab) },
                         modifier = Modifier
                             .weight(1f)
@@ -451,20 +450,43 @@ private fun CatBottomBar(
     val capsule: Shape = CircleShape
     val backdrop = LocalCatBackdrop.current
 
-    // 交互对齐 FlClash / prism_ui NavigationDock：
-    // 按下时整条胶囊轻微弹性放大（growthOf = min(25%, 16dp / 宽度)，pressSpring 311/0.593），
-    // 选中镜片随之抬起变大、从 secondary 托盘淡出露出玻璃折射，镜片内的图标/文字同步放大 1.16，
-    // 手指处还有一团很淡的白色辉光（peak 0.06 量级）。
+    // ===== 交互参数逐项对齐 FlClash 所用的 prism_ui NavigationDock =====
+    // 三套弹簧（Flutter SpringDescription 换算到 Compose，均 mass=1）：
+    // - 按压整条胶囊放大 _pressSpring：stiffness 311 / dampingRatio 0.593；
+    // - 镜片抬起 _liftSpring：250ms 临界（k = 4π² / 0.25² ≈ 631.65，ζ = 1）；
+    // - 镜片滑动 _travelSpring：400ms bounce 0.15（k = 4π² / 0.4² ≈ 246.74，ζ = 1 - 0.15 = 0.85）。
     var pressedIndex by remember { mutableStateOf<Int?>(null) }
-    val pressProgress by animateFloatAsState(
+    // 松开后辉光还在淡出，用最近一次按下的格位当光斑中心。
+    var glowIndex by remember { mutableStateOf(0) }
+    val swell by animateFloatAsState(
         targetValue = if (pressedIndex != null) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.593f, stiffness = 311f),
-        label = "dockPress",
+        label = "dockSwell",
     )
-    val glowProgress by animateFloatAsState(
+    val lift by animateFloatAsState(
         targetValue = if (pressedIndex != null) 1f else 0f,
-        animationSpec = tween(durationMillis = if (pressedIndex != null) 110 else 480),
-        label = "dockGlow",
+        animationSpec = spring(dampingRatio = 1f, stiffness = 631.65f),
+        label = "dockLift",
+    )
+    // 手指落点辉光：按下 100ms 临界弹入、松开 500ms 临界淡出；
+    // 强度 = _glowPeak(0.06) × glow²，reach = 28dp × (1 + 3 × spread)，wash = 0.7。
+    val glow = remember { Animatable(0f) }
+    val glowSpread = remember { Animatable(1f) }
+    LaunchedEffect(pressedIndex != null) {
+        if (pressedIndex != null) {
+            glowSpread.snapTo(0f)
+            glow.animateTo(1f, spring(dampingRatio = 1f, stiffness = 3947.85f))
+        } else {
+            launch { glow.animateTo(0f, spring(dampingRatio = 1f, stiffness = 157.91f)) }
+            glowSpread.animateTo(1f, spring(dampingRatio = 1f, stiffness = 157.91f))
+        }
+    }
+    // 指下即把镜片吸过去；松手若取消按压镜片滑回原选中项。
+    val lensTarget = pressedIndex ?: selected.ordinal
+    val lensPos by animateFloatAsState(
+        targetValue = lensTarget.toFloat(),
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 246.74f),
+        label = "dockLens",
     )
 
     Box(
@@ -479,9 +501,10 @@ private fun CatBottomBar(
                 .fillMaxWidth()
                 .height(62.dp)
                 .graphicsLayer {
-                    // prism 的 ElasticPress.growthOf(panel.longestSide, maxGrowth = 16dp)。
+                    // prism 的 ElasticPress.growthOf(panel.longestSide, maxGrowth = 16dp)：
+                    // min(2 × 1/8, 16 / width) —— 274dp 宽时为 5.84%。
                     val growth = minOf(0.25f, 16.dp.toPx() / size.width)
-                    val scale = 1f + growth * pressProgress
+                    val scale = 1f + growth * swell
                     scaleX = scale
                     scaleY = scale
                 },
@@ -493,12 +516,13 @@ private fun CatBottomBar(
                         if (liquidGlass && backdrop != null) {
                             // 对齐 FlClash / prism_ui `LiquidGlassStyle.pill`：
                             // 15.6dp 雾化 + bevel 20dp / refraction 60dp（按胶囊半高自动收敛到 15.5 / 31dp）
-                            // + 上下沿 0.35 柔光 + 浅色发丝暗线 + 宽软落影。
+                            // + 上下沿 0.35 柔光（宽 1.97dp）+ 浅色发丝暗线 + 无自带投影
+                            //（prism 的玻璃底栏 `_DockSurface` 不传 shadows，只有抬起的镜片带投影）。
                             Modifier.catLiquidGlass(
                                 backdrop = backdrop,
                                 shape = capsule,
                                 blurRadius = 15.6.dp,
-                                shadowElevation = 10.dp,
+                                shadowElevation = 0.dp,
                             )
                         } else {
                             Modifier
@@ -512,84 +536,105 @@ private fun CatBottomBar(
                                 .background(catFloatingBarColor(), capsule)
                         },
                     )
-                    .clip(capsule)
+                    // 不裁切外层：按下抬起的镜片要能像 prism 那样略微鼓出胶囊 4dp。
                     .padding(4.dp),
             ) {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val cellWidth = maxWidth / dockDestinations.size
-                    // 指下即把镜片吸过去（prism 在 pointer down 就把镜片弹到按下的格位），
-                    // 松手若取消按压镜片会滑回原选中项。
-                    val lensTargetIndex = pressedIndex ?: selected.ordinal
-                    val lensOffset = animateDpAsState(
-                        targetValue = cellWidth * lensTargetIndex,
-                        animationSpec = spring(
-                            dampingRatio = 0.72f,
-                            stiffness = Spring.StiffnessMediumLow,
-                        ),
-                        label = "dockLens",
-                    )
-                    val lensShape = CircleShape
-                    // 选中镜头：玻璃下是 prism 的 secondary 托盘（浅 90 / 深 4，0.85 不透明）；
-                    // 按下（抬起）时按 prism 的 _Lens 逻辑淡出到透明，让镜片下方的玻璃折射显出来。
+                    val count = dockDestinations.size
+                    // prism _DockLayout.even（≤3 个入口）：
+                    // lens = (span + barPadding*2*(count-1)) / count，cells = lens - overlap，
+                    // inset = overlap / 2。3 个入口、内宽 266dp 时：lens 94、overlap 8、cell 86。
+                    val barPadding = 4.dp
+                    val lensWidth = if (count > 1) {
+                        (maxWidth + barPadding * 2 * (count - 1)) / count
+                    } else {
+                        maxWidth
+                    }
+                    val overlap = if (count > 1) (lensWidth * count - maxWidth) / (count - 1) else 0.dp
+                    val inset = overlap / 2
+                    val cellWidth = lensWidth - overlap
+
+                    // 抬起：_lensGrowth(8) × 2 × lift，宽高各 +16dp（54 → 70 高，超出胶囊上下各 4dp）。
+                    val lensGrowth = 16.dp * lift
+                    val currentLensWidth = lensWidth + lensGrowth
+                    val currentLensHeight = maxHeight + lensGrowth
+                    // 镜片中心在对应格中心：lensLeft = cell*pos + cell/2 - lens/2，化简即 cell*pos - growth/2。
+                    val lensLeft = cellWidth * lensPos - lensGrowth / 2
+                    val lensTop = (maxHeight - currentLensHeight) / 2
+
+                    // 选中托盘：prism `_Lens` 玻璃下是 secondary 浅 90 / 深 4 的 0.85 托盘，
+                    // 随抬起（lift）线性淡出到透明，露出镜片玻璃；无玻璃时是 8% onSurface 淡染。
                     val lensColor = if (liquidGlass) {
-                        catDockLensColor(scheme).copy(alpha = 0.85f * (1f - pressProgress))
+                        catDockLensColor(scheme).copy(alpha = 0.85f * (1f - lift))
                     } else {
                         catBlend(
-                            scheme.onSurface.copy(alpha = 0.08f * (1f + pressProgress)),
+                            scheme.onSurface.copy(alpha = 0.08f * (1f + swell)),
                             catFloatingBarColor(),
                         )
                     }
 
-                    // 手指落点的柔光（prism `LiquidGlassGlow`：reach 28dp 随按下展开，强度 0.06 量级）。
-                    if (glowProgress > 0f && pressedIndex != null) {
-                        val glowCenterX = cellWidth * (pressedIndex!! + 0.5f)
+                    // 手指落点的柔光（prism `LiquidGlassGlow`）：
+                    // strength = 0.06 × glow²，wash=0.7 均匀铺满 + 0.3 的中心高斯（reach 28dp 随释放扩到 4 倍）。
+                    val glowStrength = 0.06f * glow.value * glow.value
+                    if (glowStrength > 0.0005f) {
+                        val centerX = inset + cellWidth * (glowIndex + 0.5f)
                         Canvas(modifier = Modifier.matchParentSize()) {
-                            val center = Offset(glowCenterX.toPx(), size.height / 2f)
-                            val radius = 28.dp.toPx() * (1f + 1.2f * pressProgress)
+                            drawRect(Color.White.copy(alpha = glowStrength * 0.7f))
+                            val reach = 28.dp.toPx() * (1f + 3f * glowSpread.value)
+                            val center = Offset(centerX.toPx(), size.height / 2f)
                             drawCircle(
                                 brush = Brush.radialGradient(
-                                    0f to Color.White.copy(alpha = 0.09f * glowProgress * glowProgress),
+                                    0f to Color.White.copy(alpha = glowStrength * 0.3f),
                                     1f to Color.Transparent,
                                     center = center,
-                                    radius = radius,
+                                    radius = reach,
                                 ),
-                                radius = radius,
+                                radius = reach,
                                 center = center,
                             )
                         }
                     }
 
+                    // 选中镜头托盘
                     Box(
                         modifier = Modifier
-                            .offset(x = lensOffset.value)
-                            .width(cellWidth)
-                            .fillMaxHeight()
-                            .padding(horizontal = 3.dp)
-                            // prism 的镜片抬起：宽 +16dp、高 +8dp（胶囊内最大可见高度），
-                            // 所以按当前镜片尺寸折算成横向约 1.18、纵向约 1.148 的缩放。
-                            .graphicsLayer {
-                                scaleX = 1f + 0.18f * pressProgress
-                                scaleY = 1f + 0.148f * pressProgress
-                            }
-                            .clip(lensShape)
-                            .background(lensColor, lensShape),
+                            .offset(x = lensLeft, y = lensTop)
+                            .size(width = currentLensWidth, height = currentLensHeight)
+                            .clip(CircleShape)
+                            .background(lensColor, CircleShape),
                     )
-                    Row(modifier = Modifier.fillMaxSize()) {
+                    // 抬起后的清透镜片（prism `_GlassLens`）：仅玻璃材质 + 有抬起进度时画。
+                    if (liquidGlass && backdrop != null && lift > 0.001f) {
+                        Box(
+                            modifier = Modifier
+                                .offset(x = lensLeft, y = lensTop)
+                                .size(width = currentLensWidth, height = currentLensHeight)
+                                .catLensGlass(backdrop = backdrop, shape = CircleShape, lift = lift),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = inset),
+                    ) {
                         dockDestinations.forEachIndexed { index, destination ->
                             DockItem(
                                 destination = destination,
-                                selected = selected == destination.tab,
-                                magnify = if (pressedIndex == index) 1f + 0.16f * pressProgress else 1f,
+                                // prism 里镜片覆盖到的入口用 primary 着色（暗色再乘 lensContent.brightness 1.33），
+                                // 其余一律 onSurfaceVariant；按下时镜片滑到按下的格位，着色也跟着走。
+                                highlighted = index == lensTarget,
+                                magnify = if (index == lensTarget) 1f + 0.16f * lift else 1f,
                                 onPressChange = { down ->
                                     if (down) {
                                         pressedIndex = index
+                                        glowIndex = index
                                     } else if (pressedIndex == index) {
                                         pressedIndex = null
                                     }
                                 },
                                 onClick = { onSelect(destination.tab) },
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .width(cellWidth)
                                     .fillMaxHeight(),
                             )
                         }
@@ -603,10 +648,10 @@ private fun CatBottomBar(
 @Composable
 private fun DockItem(
     destination: DockDestination,
-    selected: Boolean,
+    highlighted: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    /** 悬浮底栏按下时镜片内条目放大（prism `_lensMagnify = 0.16`）；贴底栏保持 1。 */
+    /** 悬浮底栏抬起时镜片内条目放大（prism `_lensMagnify = 0.16`）；贴底栏保持 1。 */
     magnify: Float = 1f,
     onPressChange: ((Boolean) -> Unit)? = null,
 ) {
@@ -622,10 +667,12 @@ private fun DockItem(
         animationSpec = spring(dampingRatio = 0.593f, stiffness = 311f),
         label = "dockItemPress",
     )
-    val content = if (selected) {
-        MaterialTheme.colorScheme.primary
+    val scheme = MaterialTheme.colorScheme
+    val content = if (highlighted) {
+        // prism `LensContent.lit`：standard 档下暗色把 primary 各通道 ×1.33（上限 1），浅色不变。
+        if (scheme.isCatDark) catLitPrimary(scheme.primary, 1.33f) else scheme.primary
     } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
+        scheme.onSurfaceVariant
     }
     Column(
         modifier = modifier
@@ -639,7 +686,8 @@ private fun DockItem(
                 scaleX = magnify * fallbackPressScale
                 scaleY = magnify * fallbackPressScale
             }
-            .padding(bottom = 1.dp),
+            // prism item 内边距：左右 _labelInset 2dp、下 _contentLift 1dp。
+            .padding(start = 2.dp, end = 2.dp, bottom = 1.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -660,3 +708,11 @@ private fun DockItem(
         )
     }
 }
+
+/** prism `LensContent.lit`：把颜色的 sRGB 通道按系数放大并截到 1（暗色 primary 提亮 1.33）。 */
+private fun catLitPrimary(color: Color, factor: Float): Color = Color(
+    red = (color.red * factor).coerceAtMost(1f),
+    green = (color.green * factor).coerceAtMost(1f),
+    blue = (color.blue * factor).coerceAtMost(1f),
+    alpha = color.alpha,
+)

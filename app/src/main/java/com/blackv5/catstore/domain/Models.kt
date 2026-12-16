@@ -316,11 +316,6 @@ data class AppSettings(
      * ULTRA 对应 prism 的 haze 混合（更通透、轮廓更清楚，不做色散）。贴底栏不受影响。
      */
     val liquidGlassMode: LiquidGlassMode = LiquidGlassMode.STANDARD,
-    /**
-     * 发现页使用独立搜索页（默认开）：发现页顶栏只放搜索入口按钮，点开后在独立二级页里搜索，
-     * 不在发现页顶部常驻搜索栏；关闭后回退为发现页内直接搜索的旧交互。
-     */
-    val discoverIndependentSearch: Boolean = true,
 )
 
 data class MirrorCandidate(

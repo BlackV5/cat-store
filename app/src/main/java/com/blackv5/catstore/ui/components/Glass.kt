@@ -98,8 +98,8 @@ private fun catGlassTint(dark: Boolean, tintAlpha: Float?): Color {
  *
  * 采样 [backdrop] 背后的内容，依次做：
  * - **雾化**：标准档等同 prism 的 `blur = 15.6dp`（`_standard` 把 pill 的 haze 折算为整层 15.6dp 模糊）；
- *   极致档对应 prism 的 haze 混合（72% 的 15.6dp 宽雾 + 28% 清晰底图），这里用等效高斯近似 ——
- *   σ_eff = √0.72 × σ ≈ 0.85σ，即模糊半径取标准档的 0.85 倍，观感更通透。pill 的 `dispersion = 0`，
+ *   极致档对应 prism 的 haze 混合（72% 的 15.6dp 宽雾 + 28% 清晰底图），高斯卷积混合的等效方差
+ *   = 0.72σ²，即 σ_eff = √0.72 σ ≈ 0.8485σ，所以极致档取 0.8485×。pill 的 `dispersion = 0`，
  *   **不做色散**（FlClash 的底栏没有彩虹边）。
  * - **色彩**：只做饱和度提亮（浅 2.1 / 深 1.925），亮度 1、对比度 0 —— 即 prism 的 `_optics` 矩阵。
  *   prism 的 `contrast` 是「底色对过暗/过亮内容自动加深不透明度」，不是 ColorMatrix 对比度，
@@ -133,8 +133,8 @@ fun Modifier.catLiquidGlass(
     val dark = MaterialTheme.colorScheme.isCatDark
     val ultra = LocalLiquidGlassUltra.current
     val glassTint = if (tint.isSpecified) tint else catGlassTint(dark, tintAlpha)
-    // prism 极致档 = 72% 宽雾（15.6dp）+ 28% 清晰底图，等效高斯 σ×√0.72≈0.85。
-    val frost = if (ultra) blurRadius * 0.85f else blurRadius
+    // prism 极致档 = 72% 宽雾（15.6dp）+ 28% 清晰底图，等效高斯 σ×√0.72≈0.8485。
+    val frost = if (ultra) blurRadius * 0.8485f else blurRadius
     // 浅色 pill：hairline 0.35；深色 pill：hairline 0。
     val lineStrength = hairline ?: if (dark) 0f else 0.35f
     val rimColor = Color.White
@@ -178,26 +178,107 @@ fun Modifier.catLiquidGlass(
             clipPath(path) {
                 drawPath(path, glassTint)
                 // 上下沿柔光：prism 用 normal.y² 做 facing，只在顶/底的水平边点亮、圆头自然归零；
-                // 用竖直渐变近似这个朝向衰减。可见环宽约 kLine + rimWidth（0.67 + 1.3 = 1.97dp），
+                // 用竖直渐变近似这个朝向衰减。可见环宽 = kLine(0.67) + rimWidth(1.3) = 1.97dp，
                 // 描边居中绘制并被 clipPath 裁掉外侧一半，所以线宽取两倍。
                 if (rim > 0f) {
+                    val rimStop = ((0.67.dp + rimWidth).toPx() / size.height).coerceIn(0.01f, 0.5f)
                     drawPath(
                         path = path,
                         brush = Brush.verticalGradient(
                             0f to rimColor.copy(alpha = rim),
-                            0.05f to Color.Transparent,
-                            0.95f to Color.Transparent,
+                            rimStop to Color.Transparent,
+                            1f - rimStop to Color.Transparent,
                             1f to rimColor.copy(alpha = rim),
                         ),
                         style = Stroke(width = ((rimWidth + 0.67.dp) * 2).toPx()),
                     )
                 }
                 // 浅色玻璃的发丝暗线：prism 的 hairline 0.35 × 最多压暗 29.8% ≈ 黑色 10%。
+                // 线宽 kLine = 0.67dp，居中描边被裁掉外侧一半，所以线宽取两倍。
                 if (lineStrength > 0f) {
                     drawPath(
                         path = path,
                         color = Color.Black.copy(alpha = 0.30f * lineStrength),
-                        style = Stroke(width = 0.67.dp.toPx()),
+                        style = Stroke(width = 1.34.dp.toPx()),
+                    )
+                }
+            }
+        },
+    )
+}
+
+/**
+ * 抬起镜片的玻璃外观（对齐 prism_ui `_GlassLens` / `LiquidGlassStyle.lens`）。
+ *
+ * 底栏按下时选中的 secondary 托盘淡出，镜片本体变成一块清透的玻璃并向上「抬起」：
+ * - 折射：`refraction = -4.3dp`（向外凸起）、`bevel = 5.5dp`，按 `style.scale(lift)` 随抬起进度缩放；
+ * - 色彩：亮度按 `1 + (1.33 - 1) * lift`（仅深色；浅色保持 1），饱和度 1；
+ * - 色散：`dispersion = 6.5` 只在极致档出现（standard 档 prism 把色散归零）；
+ * - 高光/描边：rim 浅 0.6 / 深 0.3、rimWidth 1.1，发丝线 0.42，均随 lift 缩放；
+ * - 投影：`alpha = 0.055 × (浅 1 / 深 3) × lift`，blur 5、offset y 8。
+ *
+ * [lift] 为 0 时不绘制（调用方直接不挂这条 Modifier）；[shape] 必须是圆角类形状。
+ */
+@Composable
+fun Modifier.catLensGlass(
+    backdrop: LayerBackdrop,
+    shape: Shape,
+    lift: Float,
+): Modifier {
+    val dark = MaterialTheme.colorScheme.isCatDark
+    val ultra = LocalLiquidGlassUltra.current
+    val amount = lift.coerceIn(0f, 1f)
+    val strength = if (dark) 3f else 1f
+    val rim = (if (dark) 0.3f else 0.6f) * amount
+    val hairline = 0.42f * amount
+    return this.drawBackdrop(
+        backdrop = backdrop,
+        shape = { shape },
+        effects = {
+            colorControls(
+                contrast = 0f,
+                brightness = 1f + (if (dark) 0.33f else 0f) * amount,
+                saturation = 1f,
+            )
+            lens(
+                refractionHeight = 5.5.dp.toPx(),
+                refractionAmount = 4.3.dp.toPx() * amount,
+                depthEffect = false,
+                chromaticAberration = ultra,
+            )
+        },
+        highlight = null,
+        shadow = {
+            Shadow(
+                radius = 5.dp,
+                offset = DpOffset(0.dp, 8.dp),
+                color = Color.Black.copy(alpha = 0.055f * strength * amount),
+            )
+        },
+        onDrawSurface = {
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val path = Path().apply { addOutline(outline) }
+            clipPath(path) {
+                // prism lens 的 rim 用 smoothstep(0.65, 0.95, |normal.y|)，只在顶/底弧段点亮；
+                // 用竖直渐变近似，可见环宽 = kLine(0.67) + rimWidth(1.1) = 1.77dp。
+                if (rim > 0f) {
+                    val rimStop = ((0.67.dp + 1.1.dp).toPx() / size.height).coerceIn(0.01f, 0.5f)
+                    drawPath(
+                        path = path,
+                        brush = Brush.verticalGradient(
+                            0f to Color.White.copy(alpha = rim),
+                            rimStop to Color.Transparent,
+                            1f - rimStop to Color.Transparent,
+                            1f to Color.White.copy(alpha = rim),
+                        ),
+                        style = Stroke(width = ((1.1.dp + 0.67.dp) * 2).toPx()),
+                    )
+                }
+                if (hairline > 0f) {
+                    drawPath(
+                        path = path,
+                        color = Color.Black.copy(alpha = 0.30f * hairline),
+                        style = Stroke(width = 1.34.dp.toPx()),
                     )
                 }
             }

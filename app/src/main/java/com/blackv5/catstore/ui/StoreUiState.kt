@@ -26,7 +26,6 @@ sealed interface Overlay {
     data object About : Overlay
     data object Diagnostics : Overlay
     data object Theme : Overlay
-    data object DiscoverSearch : Overlay
 }
 
 sealed interface DownloadView {
@@ -124,6 +123,8 @@ data class StoreUiState(
     val checkingPackage: String? = null,
     val downloads: Map<String, DownloadView> = emptyMap(),
     val query: String = "",
+    /** 最近一次真正发给 GitHub 的检索式（空输入搜索时为默认推荐查询），用于高亮对应的快捷主题 chip。 */
+    val searchedQuery: String = "",
     val searching: Boolean = false,
     val searchResults: List<RepoSummary> = emptyList(),
     val searchError: String? = null,

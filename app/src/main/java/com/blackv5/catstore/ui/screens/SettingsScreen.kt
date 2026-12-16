@@ -124,20 +124,6 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
             }
         }
 
-        item { CatSectionHeader("发现") }
-        item {
-            CatGroup {
-                // 控制发现页搜索的呈现方式：开 = 独立搜索页（顶栏只放入口按钮，不再让搜索栏占住发现页）；
-                // 关 = 回到发现页内直接搜索。默认开启，老设置文件缺字段也按开启处理。
-                SettingsSwitchRow(
-                    title = "独立搜索页",
-                    summary = "搜索在独立页面打开，不占用发现页",
-                    checked = state.settings.discoverIndependentSearch,
-                    onCheckedChange = viewModel::setDiscoverIndependentSearch,
-                )
-            }
-        }
-
         item { CatSectionHeader("外观") }
         item {
             // 主题相关设置全部收进「主题」入口（prism_ui / FlClash 主题页），这里只留一行入口。

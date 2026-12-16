@@ -1,6 +1,5 @@
 package com.blackv5.catstore.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,13 +26,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -52,9 +47,7 @@ import com.blackv5.catstore.ui.components.CatBannerTone
 import com.blackv5.catstore.ui.components.CatCard
 import com.blackv5.catstore.ui.components.CatFilterChip
 import com.blackv5.catstore.ui.components.CatGlassScreen
-import com.blackv5.catstore.ui.components.CatOverlayHeader
 import com.blackv5.catstore.ui.components.CatPrimaryIconButton
-import com.blackv5.catstore.ui.components.CatSecondaryIconButton
 import com.blackv5.catstore.ui.components.CatTextField
 import com.blackv5.catstore.ui.components.CatTopBar
 import com.blackv5.catstore.ui.components.EmptyState
@@ -79,15 +72,14 @@ private object CatHorizontalScrollGuard : NestedScrollConnection {
 }
 
 /**
- * 发现页。
+ * 发现页：页内搜索栏 + 快捷主题 chips + 结果列表。
  *
- * 「独立搜索页」开关打开时（默认），顶部只保留标题和一个搜索入口按钮，不在页面上常驻搜索栏；
- * 点搜索进入 [DiscoverSearchScreen] 独立二级页完成输入与检索。关闭时回退为页内搜索栏。
- * 无论哪种模式，快捷主题 chips 都可以在页内直接触发搜索，列表展示当前结果。
+ * 快捷主题被点击时直接按对应检索式发起搜索，不会把 `topic:android ...` 这类检索式写进输入框；
+ * 输入框始终是用户自己输入的内容，chip 高亮跟随最近一次实际搜索的检索式。
  */
 @Composable
 fun DiscoverScreen(state: StoreUiState, viewModel: StoreViewModel) {
-    val independentSearch = state.settings.discoverIndependentSearch
+    val focusManager = LocalFocusManager.current
 
     LaunchedEffect(Unit) {
         if (state.searchResults.isEmpty() && !state.searching && state.searchError == null) {
@@ -96,146 +88,85 @@ fun DiscoverScreen(state: StoreUiState, viewModel: StoreViewModel) {
     }
 
     CatGlassScreen(
-        header = {
-            CatTopBar(title = "发现", subtitle = "检索 GitHub 上的 Android 应用") {
-                if (independentSearch) {
-                    CatSecondaryIconButton(
-                        icon = Icons.Outlined.Search,
-                        contentDescription = "搜索",
-                        onClick = viewModel::openDiscoverSearch,
+        header = { CatTopBar(title = "发现", subtitle = "检索 GitHub 上的 Android 应用") },
+        bottomPadding = 150.dp,
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CatTextField(
+                    value = state.query,
+                    onValueChange = viewModel::setQuery,
+                    modifier = Modifier.weight(1f),
+                    placeholder = "搜索仓库或 owner/repo",
+                    singleLine = true,
+                    leadingIcon = {
+                        Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(19.dp))
+                    },
+                    trailingIcon = {
+                        if (state.query.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .clickable { viewModel.setQuery("") },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Close,
+                                    contentDescription = "清空",
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
+                            focusManager.clearFocus()
+                            viewModel.search()
+                        },
+                    ),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                CatPrimaryIconButton(
+                    icon = Icons.Outlined.Search,
+                    contentDescription = "搜索",
+                    onClick = {
+                        focusManager.clearFocus()
+                        viewModel.search()
+                    },
+                    enabled = !state.searching,
+                )
+            }
+        }
+
+        item {
+            LazyRow(
+                // 栏内横向滚动不再把残余位移交给外层 Pager，避免与页面切换互相误触。
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .nestedScroll(CatHorizontalScrollGuard),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(items = suggestions, key = { it.first }) { (label, query) ->
+                    CatFilterChip(
+                        label = label,
+                        selected = state.searchedQuery == query,
+                        // 直接搜索，不把检索式填进搜索框。
+                        onClick = { viewModel.searchQuick(query) },
                     )
                 }
             }
-        },
-        bottomPadding = 150.dp,
-    ) {
-        if (!independentSearch) {
-            item { SearchFieldRow(state = state, viewModel = viewModel) }
         }
-        item { SuggestionRow(state = state, viewModel = viewModel) }
+
         searchResultItems(state = state, viewModel = viewModel)
     }
 }
 
-/**
- * 独立搜索页：从发现页顶栏的搜索按钮进入。
- *
- * 搜索输入放在页面内容区里（顶栏只保留返回与标题），不再占住发现页；输入框自动聚焦，
- * 下方复用同一套快捷主题与结果列表。
- */
-@Composable
-fun DiscoverSearchScreen(state: StoreUiState, viewModel: StoreViewModel) {
-    BackHandler { viewModel.closeOverlay() }
-    val focusRequester = remember { FocusRequester() }
-
-    LaunchedEffect(Unit) {
-        if (state.searchResults.isEmpty() && !state.searching && state.searchError == null) {
-            viewModel.search()
-        }
-        // 等首帧布局完成再抢焦点，避免在 AnimatedContent 入场时 FocusRequester 尚未 attach。
-        withFrameNanos { }
-        focusRequester.requestFocus()
-    }
-
-    CatGlassScreen(
-        header = {
-            CatOverlayHeader(
-                title = "搜索",
-                subtitle = "检索 GitHub 上的 Android 应用",
-                onBack = viewModel::closeOverlay,
-            )
-        },
-        bottomPadding = 48.dp,
-    ) {
-        item { SearchFieldRow(state = state, viewModel = viewModel, focusRequester = focusRequester) }
-        item { SuggestionRow(state = state, viewModel = viewModel) }
-        searchResultItems(state = state, viewModel = viewModel)
-    }
-}
-
-@Composable
-private fun SearchFieldRow(
-    state: StoreUiState,
-    viewModel: StoreViewModel,
-    focusRequester: FocusRequester? = null,
-) {
-    val focusManager = LocalFocusManager.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CatTextField(
-            value = state.query,
-            onValueChange = viewModel::setQuery,
-            modifier = Modifier
-                .weight(1f)
-                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
-            placeholder = "搜索仓库或 owner/repo",
-            singleLine = true,
-            leadingIcon = {
-                Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(19.dp))
-            },
-            trailingIcon = {
-                if (state.query.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .clickable { viewModel.setQuery("") },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Outlined.Close,
-                            contentDescription = "清空",
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-            },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(
-                onSearch = {
-                    focusManager.clearFocus()
-                    viewModel.search()
-                },
-            ),
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        CatPrimaryIconButton(
-            icon = Icons.Outlined.Search,
-            contentDescription = "搜索",
-            onClick = {
-                focusManager.clearFocus()
-                viewModel.search()
-            },
-            enabled = !state.searching,
-        )
-    }
-}
-
-@Composable
-private fun SuggestionRow(state: StoreUiState, viewModel: StoreViewModel) {
-    val defaultQuery = suggestions.first().second
-    LazyRow(
-        // 栏内横向滚动不再把残余位移交给外层 Pager，避免与页面切换互相误触。
-        modifier = Modifier
-            .fillMaxWidth()
-            .nestedScroll(CatHorizontalScrollGuard),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items(items = suggestions, key = { it.first }) { (label, query) ->
-            // 空输入时默认展示的正是「热门 Android」，芯片也保持选中，和列表内容一致。
-            val selected = state.query == query || (state.query.isEmpty() && query == defaultQuery)
-            CatFilterChip(
-                label = label,
-                selected = selected,
-                onClick = { viewModel.searchWith(query) },
-            )
-        }
-    }
-}
-
-/** 搜索状态与结果列表：发现页与独立搜索页共用，保证两处交互与空态文案一致。 */
+/** 搜索状态与结果列表。 */
 private fun LazyListScope.searchResultItems(state: StoreUiState, viewModel: StoreViewModel) {
     if (state.searching) {
         item {

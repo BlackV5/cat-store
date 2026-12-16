@@ -97,8 +97,6 @@ class SettingsStore(
 
     suspend fun setLiquidGlassMode(mode: LiquidGlassMode) = update { it.copy(liquidGlassMode = mode) }
 
-    suspend fun setDiscoverIndependentSearch(enabled: Boolean) = update { it.copy(discoverIndependentSearch = enabled) }
-
     suspend fun setPrimaryColor(color: Long) = update {
         it.copy(primaryColor = if (color == FOLLOW_SYSTEM_COLOR) FOLLOW_SYSTEM_COLOR else color or 0xFF000000L)
     }
