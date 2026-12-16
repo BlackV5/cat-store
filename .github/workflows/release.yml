@@ -174,27 +174,27 @@ jobs:
             echo
             # 发布提交（release: vX）的正文里写每条变更，普通提交则用标题；最多列 40 行。
             git log "$RANGE" --no-merges --reverse --pretty=format:"%s%x1f%b%x1e" | python3 -c '
-import sys
+          import sys
 
-raw = sys.stdin.read()
-lines = []
-for rec in raw.split("\x1e"):
-    rec = rec.strip("\n")
-    if not rec:
-        continue
-    subject, _, body = rec.partition("\x1f")
-    subject = subject.strip()
-    body = [ln.strip() for ln in body.splitlines() if ln.strip()]
-    if subject.lower().startswith("release:"):
-        for ln in body:
-            lines.append(ln if ln.startswith("- ") else "- " + ln)
-    else:
-        lines.append("- " + subject)
-        for ln in body:
-            lines.append(ln if ln.startswith("- ") else "- " + ln)
-for ln in lines[:40]:
-    print(ln)
-'
+          raw = sys.stdin.read()
+          lines = []
+          for rec in raw.split("\x1e"):
+              rec = rec.strip("\n")
+              if not rec:
+                  continue
+              subject, _, body = rec.partition("\x1f")
+              subject = subject.strip()
+              body = [ln.strip() for ln in body.splitlines() if ln.strip()]
+              if subject.lower().startswith("release:"):
+                  for ln in body:
+                      lines.append(ln if ln.startswith("- ") else "- " + ln)
+              else:
+                  lines.append("- " + subject)
+                  for ln in body:
+                      lines.append(ln if ln.startswith("- ") else "- " + ln)
+          for ln in lines[:40]:
+              print(ln)
+          '
             echo
             echo
             echo "### 下载"
