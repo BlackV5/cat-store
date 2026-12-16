@@ -18,6 +18,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -60,12 +61,17 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -93,6 +99,7 @@ import com.blackv5.catstore.ui.screens.AboutScreen
 import com.blackv5.catstore.ui.screens.DetailScreen
 import com.blackv5.catstore.ui.screens.DiagnosticsScreen
 import com.blackv5.catstore.ui.screens.DiscoverScreen
+import com.blackv5.catstore.ui.screens.DiscoverSearchScreen
 import com.blackv5.catstore.ui.screens.ImportScreen
 import com.blackv5.catstore.ui.screens.LibraryScreen
 import com.blackv5.catstore.ui.screens.SettingsScreen
@@ -277,6 +284,8 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
                                     Overlay.Diagnostics -> DiagnosticsScreen(viewModel = viewModel)
 
                                     Overlay.Theme -> ThemeScreen(state = state, viewModel = viewModel)
+
+                                    Overlay.DiscoverSearch -> DiscoverSearchScreen(state = state, viewModel = viewModel)
                                 }
                             }
                         }
@@ -365,6 +374,7 @@ private fun Overlay.routeKey(): String = when (this) {
     Overlay.About -> "about"
     Overlay.Diagnostics -> "diagnostics"
     Overlay.Theme -> "theme"
+    Overlay.DiscoverSearch -> "discover-search"
 }
 
 private data class DockDestination(
@@ -441,6 +451,22 @@ private fun CatBottomBar(
     val capsule: Shape = CircleShape
     val backdrop = LocalCatBackdrop.current
 
+    // 交互对齐 FlClash / prism_ui NavigationDock：
+    // 按下时整条胶囊轻微弹性放大（growthOf = min(25%, 16dp / 宽度)，pressSpring 311/0.593），
+    // 选中镜片随之抬起变大、从 secondary 托盘淡出露出玻璃折射，镜片内的图标/文字同步放大 1.16，
+    // 手指处还有一团很淡的白色辉光（peak 0.06 量级）。
+    var pressedIndex by remember { mutableStateOf<Int?>(null) }
+    val pressProgress by animateFloatAsState(
+        targetValue = if (pressedIndex != null) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.593f, stiffness = 311f),
+        label = "dockPress",
+    )
+    val glowProgress by animateFloatAsState(
+        targetValue = if (pressedIndex != null) 1f else 0f,
+        animationSpec = tween(durationMillis = if (pressedIndex != null) 110 else 480),
+        label = "dockGlow",
+    )
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -452,70 +478,121 @@ private fun CatBottomBar(
                 .widthIn(max = 274.dp)
                 .fillMaxWidth()
                 .height(62.dp)
-                .then(
-                    if (liquidGlass && backdrop != null) {
-                        // 对齐 FlClash/prism_ui 的 pill：15.6dp 雾化 + 20dp 倒角折射
-                        //（折射量按胶囊半高 31dp 封顶）、上下沿 0.35 柔光。
-                        Modifier.catLiquidGlass(
-                            backdrop = backdrop,
-                            shape = capsule,
-                            blurRadius = 15.6.dp,
-                            lensHeight = 20.dp,
-                            lensAmount = 31.dp,
-                            shadowElevation = 10.dp,
-                        )
-                    } else {
-                        Modifier
-                            .shadow(
-                                elevation = 8.dp,
-                                shape = capsule,
-                                clip = false,
-                                ambientColor = Color.Black.copy(alpha = if (dark) 0.24f else 0.08f),
-                                spotColor = Color.Black.copy(alpha = if (dark) 0.24f else 0.08f),
-                            )
-                            .background(catFloatingBarColor(), capsule)
-                    },
-                )
-                .clip(capsule)
-                .padding(4.dp),
+                .graphicsLayer {
+                    // prism 的 ElasticPress.growthOf(panel.longestSide, maxGrowth = 16dp)。
+                    val growth = minOf(0.25f, 16.dp.toPx() / size.width)
+                    val scale = 1f + growth * pressProgress
+                    scaleX = scale
+                    scaleY = scale
+                },
         ) {
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val cellWidth = maxWidth / dockDestinations.size
-                val lensOffset = animateDpAsState(
-                    targetValue = cellWidth * selected.ordinal,
-                    animationSpec = spring(
-                        dampingRatio = 0.74f,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
-                    label = "dockLens",
-                )
-                val lensShape = CircleShape
-                // 选中镜头：玻璃下是 prism 的 secondary 托盘（浅 90 / 深 4，0.85 不透明），
-                // 实色下是悬浮面上的 8% 淡染。
-                val lensColor = if (liquidGlass) {
-                    catDockLensColor(scheme)
-                } else {
-                    catBlend(scheme.onSurface.copy(alpha = 0.08f), catFloatingBarColor())
-                }
-                Box(
-                    modifier = Modifier
-                        .offset(x = lensOffset.value)
-                        .width(cellWidth)
-                        .fillMaxHeight()
-                        .padding(horizontal = 3.dp)
-                        .clip(lensShape)
-                        .background(lensColor, lensShape),
-                )
-                Row(modifier = Modifier.fillMaxSize()) {
-                    dockDestinations.forEach { destination ->
-                        DockItem(
-                            destination = destination,
-                            selected = selected == destination.tab,
-                            onClick = { onSelect(destination.tab) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (liquidGlass && backdrop != null) {
+                            // 对齐 FlClash / prism_ui `LiquidGlassStyle.pill`：
+                            // 15.6dp 雾化 + bevel 20dp / refraction 60dp（按胶囊半高自动收敛到 15.5 / 31dp）
+                            // + 上下沿 0.35 柔光 + 浅色发丝暗线 + 宽软落影。
+                            Modifier.catLiquidGlass(
+                                backdrop = backdrop,
+                                shape = capsule,
+                                blurRadius = 15.6.dp,
+                                shadowElevation = 10.dp,
+                            )
+                        } else {
+                            Modifier
+                                .shadow(
+                                    elevation = 8.dp,
+                                    shape = capsule,
+                                    clip = false,
+                                    ambientColor = Color.Black.copy(alpha = if (dark) 0.24f else 0.08f),
+                                    spotColor = Color.Black.copy(alpha = if (dark) 0.24f else 0.08f),
+                                )
+                                .background(catFloatingBarColor(), capsule)
+                        },
+                    )
+                    .clip(capsule)
+                    .padding(4.dp),
+            ) {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val cellWidth = maxWidth / dockDestinations.size
+                    // 指下即把镜片吸过去（prism 在 pointer down 就把镜片弹到按下的格位），
+                    // 松手若取消按压镜片会滑回原选中项。
+                    val lensTargetIndex = pressedIndex ?: selected.ordinal
+                    val lensOffset = animateDpAsState(
+                        targetValue = cellWidth * lensTargetIndex,
+                        animationSpec = spring(
+                            dampingRatio = 0.72f,
+                            stiffness = Spring.StiffnessMediumLow,
+                        ),
+                        label = "dockLens",
+                    )
+                    val lensShape = CircleShape
+                    // 选中镜头：玻璃下是 prism 的 secondary 托盘（浅 90 / 深 4，0.85 不透明）；
+                    // 按下（抬起）时按 prism 的 _Lens 逻辑淡出到透明，让镜片下方的玻璃折射显出来。
+                    val lensColor = if (liquidGlass) {
+                        catDockLensColor(scheme).copy(alpha = 0.85f * (1f - pressProgress))
+                    } else {
+                        catBlend(
+                            scheme.onSurface.copy(alpha = 0.08f * (1f + pressProgress)),
+                            catFloatingBarColor(),
                         )
+                    }
+
+                    // 手指落点的柔光（prism `LiquidGlassGlow`：reach 28dp 随按下展开，强度 0.06 量级）。
+                    if (glowProgress > 0f && pressedIndex != null) {
+                        val glowCenterX = cellWidth * (pressedIndex!! + 0.5f)
+                        Canvas(modifier = Modifier.matchParentSize()) {
+                            val center = Offset(glowCenterX.toPx(), size.height / 2f)
+                            val radius = 28.dp.toPx() * (1f + 1.2f * pressProgress)
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    0f to Color.White.copy(alpha = 0.09f * glowProgress * glowProgress),
+                                    1f to Color.Transparent,
+                                    center = center,
+                                    radius = radius,
+                                ),
+                                radius = radius,
+                                center = center,
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .offset(x = lensOffset.value)
+                            .width(cellWidth)
+                            .fillMaxHeight()
+                            .padding(horizontal = 3.dp)
+                            // prism 的镜片抬起：宽 +16dp、高 +8dp（胶囊内最大可见高度），
+                            // 所以按当前镜片尺寸折算成横向约 1.18、纵向约 1.148 的缩放。
+                            .graphicsLayer {
+                                scaleX = 1f + 0.18f * pressProgress
+                                scaleY = 1f + 0.148f * pressProgress
+                            }
+                            .clip(lensShape)
+                            .background(lensColor, lensShape),
+                    )
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        dockDestinations.forEachIndexed { index, destination ->
+                            DockItem(
+                                destination = destination,
+                                selected = selected == destination.tab,
+                                magnify = if (pressedIndex == index) 1f + 0.16f * pressProgress else 1f,
+                                onPressChange = { down ->
+                                    if (down) {
+                                        pressedIndex = index
+                                    } else if (pressedIndex == index) {
+                                        pressedIndex = null
+                                    }
+                                },
+                                onClick = { onSelect(destination.tab) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                            )
+                        }
                     }
                 }
             }
@@ -529,14 +606,21 @@ private fun DockItem(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 悬浮底栏按下时镜片内条目放大（prism `_lensMagnify = 0.16`）；贴底栏保持 1。 */
+    magnify: Float = 1f,
+    onPressChange: ((Boolean) -> Unit)? = null,
 ) {
     // 无涟漪点击：Material 默认 ripple 的 bounded 状态层是矩形，会和椭圆镜头叠成两层框。
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.90f else 1f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
-        label = "dockPress",
+    val currentOnPressChange by rememberUpdatedState(onPressChange)
+    LaunchedEffect(pressed) { currentOnPressChange?.invoke(pressed) }
+    // 贴底栏没有整条胶囊的弹性反馈，保留一点按压缩小作为触感反馈；
+    // 悬浮底栏则由整条底栏微胀 + 镜片抬起 + 条目放大来表达，不再缩小。
+    val fallbackPressScale by animateFloatAsState(
+        targetValue = if (pressed && onPressChange == null) 0.92f else 1f,
+        animationSpec = spring(dampingRatio = 0.593f, stiffness = 311f),
+        label = "dockItemPress",
     )
     val content = if (selected) {
         MaterialTheme.colorScheme.primary
@@ -552,8 +636,8 @@ private fun DockItem(
                 onClick = onClick,
             )
             .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
+                scaleX = magnify * fallbackPressScale
+                scaleY = magnify * fallbackPressScale
             }
             .padding(bottom = 1.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

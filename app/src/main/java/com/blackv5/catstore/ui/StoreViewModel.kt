@@ -119,13 +119,17 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         _state.update { it.copy(query = value) }
     }
 
+    /**
+     * 执行搜索。输入框为空时用默认推荐查询（热门 Android），但不会把默认查询串写回 [StoreUiState.query]：
+     * 输入框/独立搜索页始终保持用户输入的内容，空输入显示占位文字，而不是一长串 GitHub 检索语法。
+     */
     fun search() {
-        val query = _state.value.query.trim().ifEmpty { DEFAULT_QUERY }
+        val apiQuery = _state.value.query.trim().ifEmpty { DEFAULT_QUERY }
         searchJob?.cancel()
-        _state.update { it.copy(query = query, searching = true, searchError = null) }
+        _state.update { it.copy(searching = true, searchError = null) }
         searchJob = viewModelScope.launch {
             try {
-                val results = graph.api.searchRepositories(query)
+                val results = graph.api.searchRepositories(apiQuery)
                 _state.update { it.copy(searchResults = results, searching = false) }
             } catch (e: CancellationException) {
                 throw e
@@ -133,6 +137,17 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                 _state.update { it.copy(searching = false, searchError = userMessage(t)) }
             }
         }
+    }
+
+    /** 点建议 chip：先把检索式写进查询框（保留旧行为），再发起搜索。 */
+    fun searchWith(query: String) {
+        _state.update { it.copy(query = query) }
+        search()
+    }
+
+    /** 打开独立搜索页（发现页顶栏的搜索入口）。 */
+    fun openDiscoverSearch() {
+        _state.update { it.copy(overlay = Overlay.DiscoverSearch) }
     }
 
     fun openRepo(owner: String, repo: String) {
@@ -897,6 +912,10 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
 
     fun setColorStyle(style: CatColorStyle) {
         viewModelScope.launch { graph.settings.setColorStyle(style) }
+    }
+
+    fun setDiscoverIndependentSearch(enabled: Boolean) {
+        viewModelScope.launch { graph.settings.setDiscoverIndependentSearch(enabled) }
     }
 
     fun setMirrorEnabled(id: String, enabled: Boolean) {

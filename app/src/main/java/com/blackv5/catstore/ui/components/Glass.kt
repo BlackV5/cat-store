@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -47,6 +48,7 @@ import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.shadow.Shadow
+import kotlin.math.min
 
 /**
  * 液态玻璃（Backdrop / AndroidLiquidGlass）的接入点。
@@ -54,15 +56,15 @@ import com.kyant.backdrop.shadow.Shadow
  * 原理和 Haze 类似但更进一步：根布局先把「页面内容层」用 `Modifier.layerBackdrop(backdrop)`
  * 录进一张 [androidx.compose.ui.graphics.layer.GraphicsLayer]，浮在上面的玻璃控件再用
  * `Modifier.drawBackdrop(backdrop, ...)` 把这张图层读回来，经过
- * 1. `blur` 高斯模糊；
- * 2. `lens` AGSL 折射镜片（圆角处把背景压缩变形，带色散，呈现真实的水滴/玻璃厚度）；
- * 3. `Highlight` 库内高光着色器（边缘反光）；
- * 4. `Shadow` 软投影 + `onDrawSurface` 叠一层半透明底色；
+ * 1. `blur` 高斯模糊（参数对齐 FlClash 所用 prism_ui `LiquidGlassStyle.pill` 的 15.6dp）；
+ * 2. `colorControls` 只做饱和度提亮（浅 2.1 / 深 1.925）；
+ * 3. `lens` AGSL 折射镜片（bevel / refraction 按 prism 的公式收敛到面板半高，不带色散）；
+ * 4. `Shadow` 软投影 + `onDrawSurface` 叠半透明底色、上下沿柔光与浅色发丝线；
  * 最后才画玻璃自己的内容（图标、文字）。所以列表从悬浮底栏下面滚过时，底栏里的内容会真的被
  * 扭曲、模糊、染色，而不是单纯盖一块半透明色。
  *
  * 平台差异：模糊需要 API 31+ 的 RenderEffect，折射镜片需要 API 33+ 的 AGSL RuntimeShader。
- * 低版本上库会自动跳过不支持的效果，只剩半透明底色 + 高光，不会闪退也不会花屏。
+ * 低版本上库会自动跳过不支持的效果，只剩半透明底色 + 描边，不会闪退也不会花屏。
  *
  * 注意：被 [Modifier.layerBackdrop] 录制的内容层「内部」不能再反向采样同一个 backdrop
  * （会读到自己上一帧或空白），只有浮在内容层之上的控件（底栏、提示条）才用 [catLiquidGlass]。
@@ -80,7 +82,10 @@ val LocalLiquidGlass = compositionLocalOf { true }
 /** 液态玻璃的「极致」档：对应 prism 的 haze 混合（比标准档更通透、轮廓更清楚，不做色散）。 */
 val LocalLiquidGlassUltra = compositionLocalOf { false }
 
-/** prism_ui `LiquidGlassStyle.pill` 的底色：浅色 #93F4F4F4（约 58%），深色是 surfaceContainer 抬 7 阶后 48%。 */
+/**
+ * prism_ui `LiquidGlassStyle.pill` 的底色：浅色 #F4F4F4 57.6%，深色是 surfaceContainer 抬 7 阶后 48%。
+ * 见 prism_ui `liquid_glass.dart` 的 `LiquidGlassStyle.pill` 与 `_darkGlassTint`。
+ */
 @Composable
 private fun catGlassTint(dark: Boolean, tintAlpha: Float?): Color {
     val scheme = MaterialTheme.colorScheme
@@ -89,19 +94,27 @@ private fun catGlassTint(dark: Boolean, tintAlpha: Float?): Color {
 }
 
 /**
- * 真正的液态玻璃（对齐 FlClash / prism_ui 的 `LiquidGlassStyle.pill`）：
- * 采样 [backdrop] 背后的内容，先按 prism 的药丸规格处理再叠一层半透明底色：
- * - 高斯模糊：标准档为单层 15.6dp 雾化；极致档是 prism 的 haze 混合（0.72 宽雾 + 0.28 轻霜），
- *   等效模糊更轻，轮廓更清晰，**不做色散**（pill 样式 dispersion 为 0，FlClash 的底栏也没有彩虹边）。
- * - 饱和度 2.1（浅）/ 1.925（深）做鲜艳化，亮度只轻微抬一点。
- * - 边缘折射沿用 prism 的倒角参数（bevel 20dp、refraction 60dp 截到胶囊半高）；
- *   不做 Backdrop 自带的高光环（它是不分上下的整圈亮边，prism 只在上下沿有 0.35 的柔光）。
- * - 底色之上自己画 prism 的上下沿高光（`rim` 0.35、约 2dp 内沿、向圆头自然淡出）
- *   与浅色下的细暗线（hairline 0.35）。
+ * 真正的液态玻璃（对齐 FlClash / prism_ui 的 `LiquidGlassStyle.pill`）。
  *
- * [shape] 会同时作为裁切形状和镜片折射的圆角轮廓，必须是圆角类形状
- * （`CircleShape` / `RoundedCornerShape` / kyant shapes 的 `Capsule` 等）；
- * 自定义的 [com.blackv5.catstore.ui.theme.CatShape] 超椭圆无法给 AGSL 折射提供圆角半径，不要传进来。
+ * 采样 [backdrop] 背后的内容，依次做：
+ * - **雾化**：标准档等同 prism 的 `blur = 15.6dp`（`_standard` 把 pill 的 haze 折算为整层 15.6dp 模糊）；
+ *   极致档对应 prism 的 haze 混合（72% 的 15.6dp 宽雾 + 28% 清晰底图），这里用等效高斯近似 ——
+ *   σ_eff = √0.72 × σ ≈ 0.85σ，即模糊半径取标准档的 0.85 倍，观感更通透。pill 的 `dispersion = 0`，
+ *   **不做色散**（FlClash 的底栏没有彩虹边）。
+ * - **色彩**：只做饱和度提亮（浅 2.1 / 深 1.925），亮度 1、对比度 0 —— 即 prism 的 `_optics` 矩阵。
+ *   prism 的 `contrast` 是「底色对过暗/过亮内容自动加深不透明度」，不是 ColorMatrix 对比度，
+ *   这里不把它塞进 colorControls（Backdrop 的 brightness 是倍乘，之前误传 0.0x 会把背景压成近黑）。
+ * - **折射**：沿用 prism 的 `bevel = 20dp`、`refraction = 60dp`，并按它的着色器口径裁剪到面板尺寸：
+ *   `bevel = min(20dp, 半高 × 0.5)`、`refraction = min(60dp, 半高)`。例如 62dp 高的底栏胶囊
+ *   实际是 bevel 15.5dp / refraction 31dp；小提示条也按同一公式自动收敛。
+ * - **表面**：不做 Backdrop 自带 Highlight（整圈均匀亮边，prism 只在上下沿）；改为在 `onDrawSurface`
+ *   里先 `clipPath(shape)` 再叠底色，并自绘 prism 的上下沿柔光（`rim = 0.35`，沿 `normal.y²` 只在
+ *   顶/底边点亮，约 `kLine(0.67dp) + rimWidth(1.3dp)` 宽）与浅色细暗线（`hairline = 0.35`，0.67dp）。
+ * - **投影**：宽而软的落影（blur 24 / offset y 8，浅 8%、深 24%）。
+ *
+ * [shape] 同时作为裁切形状和折射镜片轮廓，必须是圆角类形状
+ * （`CircleShape` / `RoundedCornerShape` / kyant shapes 的胶囊等）；自定义的
+ * [com.blackv5.catstore.ui.theme.CatShape] 超椭圆无法给 AGSL 折射提供圆角半径，不要传进来。
  */
 @Composable
 fun Modifier.catLiquidGlass(
@@ -109,17 +122,21 @@ fun Modifier.catLiquidGlass(
     shape: Shape,
     tintAlpha: Float? = null,
     blurRadius: Dp = 15.6.dp,
-    lensHeight: Dp = 20.dp,
-    lensAmount: Dp = 31.dp,
+    bevel: Dp = 20.dp,
+    refraction: Dp = 60.dp,
     shadowElevation: Dp = 10.dp,
     tint: Color = Color.Unspecified,
     rim: Float = 0.35f,
+    rimWidth: Dp = 1.3.dp,
+    hairline: Float? = null,
 ): Modifier {
     val dark = MaterialTheme.colorScheme.isCatDark
     val ultra = LocalLiquidGlassUltra.current
     val glassTint = if (tint.isSpecified) tint else catGlassTint(dark, tintAlpha)
-    // prism 的极致档：28% 轻霜 + 72% 宽雾，看起来比标准档更通透、轮廓更清楚。
-    val frost = if (ultra) blurRadius * 0.58f else blurRadius
+    // prism 极致档 = 72% 宽雾（15.6dp）+ 28% 清晰底图，等效高斯 σ×√0.72≈0.85。
+    val frost = if (ultra) blurRadius * 0.85f else blurRadius
+    // 浅色 pill：hairline 0.35；深色 pill：hairline 0。
+    val lineStrength = hairline ?: if (dark) 0f else 0.35f
     val rimColor = Color.White
     return this.drawBackdrop(
         backdrop = backdrop,
@@ -127,13 +144,17 @@ fun Modifier.catLiquidGlass(
         effects = {
             blur(frost.toPx())
             colorControls(
-                brightness = if (dark) 0.01f else 0.03f,
-                contrast = if (dark) -0.10f else 0.08f,
+                contrast = 0f,
+                brightness = 1f,
                 saturation = if (dark) 1.925f else 2.1f,
             )
+            // prism 的折射着色器会把倒角/折射量裁到面板尺寸内，这里用同一口径换算成 Backdrop 参数。
+            val halfMinor = size.minDimension / 2f
+            val lensBevel = min(bevel.toPx(), halfMinor * 0.5f).coerceAtLeast(1f)
+            val lensDepth = min(refraction.toPx(), halfMinor)
             lens(
-                refractionHeight = lensHeight.toPx(),
-                refractionAmount = lensAmount.toPx(),
+                refractionHeight = lensBevel,
+                refractionAmount = lensDepth,
                 depthEffect = false,
                 chromaticAberration = false,
             )
@@ -141,7 +162,7 @@ fun Modifier.catLiquidGlass(
         highlight = null,
         shadow = if (shadowElevation > 0.dp) {
             {
-                // prism 底栏是宽而软的落影：blur 24 / offset y8 / 浅 8%、深 24%。
+                // prism 底栏的软落影：blur 24 / offset y 8 / 浅 8%、深 24%。
                 Shadow(
                     radius = shadowElevation * 2.4f,
                     offset = DpOffset(0.dp, shadowElevation * 0.8f),
@@ -156,25 +177,27 @@ fun Modifier.catLiquidGlass(
             val path = Path().apply { addOutline(outline) }
             clipPath(path) {
                 drawPath(path, glassTint)
-                // 上下沿柔光：prism 只在接近水平边（normal.y²）的地方点亮，圆头两侧自然归零。
+                // 上下沿柔光：prism 用 normal.y² 做 facing，只在顶/底的水平边点亮、圆头自然归零；
+                // 用竖直渐变近似这个朝向衰减。可见环宽约 kLine + rimWidth（0.67 + 1.3 = 1.97dp），
+                // 描边居中绘制并被 clipPath 裁掉外侧一半，所以线宽取两倍。
                 if (rim > 0f) {
                     drawPath(
                         path = path,
                         brush = Brush.verticalGradient(
                             0f to rimColor.copy(alpha = rim),
-                            0.22f to Color.Transparent,
-                            0.78f to Color.Transparent,
+                            0.05f to Color.Transparent,
+                            0.95f to Color.Transparent,
                             1f to rimColor.copy(alpha = rim),
                         ),
-                        style = Stroke(width = 2.4.dp.toPx()),
+                        style = Stroke(width = ((rimWidth + 0.67.dp) * 2).toPx()),
                     )
                 }
-                // 浅色玻璃的细暗线（hairline 0.35，prism 只在浅色 pill 上画）。
-                if (!dark) {
+                // 浅色玻璃的发丝暗线：prism 的 hairline 0.35 × 最多压暗 29.8% ≈ 黑色 10%。
+                if (lineStrength > 0f) {
                     drawPath(
                         path = path,
-                        color = Color.Black.copy(alpha = 0.07f),
-                        style = Stroke(width = 1.dp.toPx()),
+                        color = Color.Black.copy(alpha = 0.30f * lineStrength),
+                        style = Stroke(width = 0.67.dp.toPx()),
                     )
                 }
             }
@@ -207,7 +230,9 @@ fun CatGlassScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(pageColor),
+            .background(pageColor)
+            // 软键盘弹出时把内容顶到键盘上方（搜索页 / 页内搜索都能滚到结果）。
+            .imePadding(),
     ) {
         Box(
             modifier = Modifier
@@ -251,9 +276,7 @@ fun CatGlassSnackbar(
             backdrop = backdrop,
             shape = capsule,
             tint = solid,
-            blurRadius = 18.dp,
-            lensHeight = 14.dp,
-            lensAmount = 18.dp,
+            blurRadius = 15.6.dp,
             shadowElevation = 10.dp,
         )
     } else {
