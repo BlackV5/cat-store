@@ -300,7 +300,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             _state.update { it.copy(checking = true, checkProgress = "0/${apps.size}") }
             apps.forEachIndexed { index, app ->
                 _state.update { it.copy(checkProgress = "${index + 1}/${apps.size}") }
-                checkOne(app)
+                checkOne(app, recordFailure = !silent)
                 delay(220)
             }
             _state.update { it.copy(checking = false, checkProgress = "") }
@@ -457,12 +457,19 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                // 网络不通时如果本地还有下好的包，直接告诉用户可以从本地装，不用再等网络。
+                // 断网 / GitHub 请求失败时，本地若已有这个应用的安装包就直接装它：
+                // 「取消安装后断网再点安装」不能因为重新解析 Release 失败而永远装不上，
+                // 缓存里的包本来就能离线安装，不该被网络请求挡在门外。
                 val text = userMessage(t)
-                val local = withContext(Dispatchers.IO) { graph.downloader.cachedFor(app.owner, app.repo) }
-                postMessage(
-                    if (local.isNotEmpty()) "$text；本地已有安装包，可从菜单选择「从本地安装」" else text,
-                )
+                when (launchCachedInstall(app)) {
+                    CachedInstall.LAUNCHED -> Diagnostics.info(
+                        "INSTALL",
+                        "更新请求失败，改用本地安装包 · ${app.displayName}",
+                        text,
+                    )
+                    CachedInstall.NO_MATCH -> postMessage("$text；本地缓存的安装包不适用于当前版本，请联网后重试")
+                    CachedInstall.EMPTY -> postMessage(text)
+                }
             }
         }
     }
@@ -762,9 +769,13 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
 
     fun cancelDownload(key: String) {
         cachedPlans.remove(key)
-        installJobs.remove(key)?.cancel()
+        val job = installJobs.remove(key)
         clearDownload(key)
+        job?.cancel()
     }
+
+    /** 本地缓存安装的结果：发起安装 / 有缓存但没有适用于本应用的可用包 / 没有任何缓存。 */
+    private enum class CachedInstall { LAUNCHED, NO_MATCH, EMPTY }
 
     /**
      * 用本地已经下好的安装包直接安装，全程不请求网络。
@@ -782,57 +793,70 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             return
         }
         viewModelScope.launch {
-            val payloads = withContext(Dispatchers.IO) { graph.downloader.cachedFor(app.owner, app.repo) }
-            if (payloads.isEmpty()) {
-                postMessage("本地没有 ${app.displayName} 的安装包，请先下载")
-                return@launch
+            when (launchCachedInstall(app, announce = true)) {
+                CachedInstall.EMPTY -> postMessage("本地没有 ${app.displayName} 的安装包，请先下载")
+                CachedInstall.NO_MATCH -> postMessage("本地缓存里没有 ${app.displayName} 的安装包，请先下载")
+                CachedInstall.LAUNCHED -> Unit
             }
-            // 同一仓库可能发过多个包，逐个读包名，只装这一个应用对应的文件。
-            val found = withContext(Dispatchers.IO) {
-                payloads.firstNotNullOfOrNull { file ->
-                    val info = graph.inspector.inspect(file)
-                    when {
-                        info == null -> {
-                            runCatching { file.delete() }
-                            null
-                        }
-                        info.packageName == app.packageName -> file to info
-                        else -> null
-                    }
-                }
-            }
-            if (found == null) {
-                postMessage("本地缓存里没有 ${app.displayName} 的安装包，请先下载")
-                return@launch
-            }
-            val (payload, archive) = found
-            Diagnostics.info(
-                "INSTALL",
-                "从本地缓存安装 · ${app.displayName} · ${archive.versionName ?: archive.versionCode}",
-                "文件 ${payload.name}",
-            )
-            postMessage("正在使用本地安装包，不联网")
-            launchInstall(
-                InstallPlan(
-                    key = app.packageName,
-                    owner = app.owner,
-                    repo = app.repo,
-                    tag = app.latestTag ?: archive.versionName ?: "local",
-                    publishedAt = app.latestPublishedAt,
-                    asset = ReleaseAsset(
-                        id = 0L,
-                        name = app.latestAssetName?.takeIf { it.isNotBlank() } ?: payload.name,
-                        size = payload.length(),
-                        downloadUrl = "",
-                        digest = null,
-                    ),
-                    lock = false,
-                    existing = app,
-                    iconUrl = app.iconUrl,
-                    payload = payload,
-                ),
-            )
         }
+    }
+
+    /**
+     * 从本地缓存里挑出属于 [app] 的安装包并发起安装（全程不联网）。
+     *
+     * 同一仓库可能发过多个包（手机版 / TV 版等），逐个读包名，只装这一个应用对应的文件；
+     * 同一应用有多份缓存时取 versionCode 最高的一份，且不能比已装版本旧（否则 [launchInstall]
+     * 的版本校验会直接拒绝）。返回 [CachedInstall.NO_MATCH] 表示有缓存但没有可安装的匹配包。
+     */
+    private suspend fun launchCachedInstall(
+        app: TrackedApp,
+        announce: Boolean = false,
+    ): CachedInstall {
+        val payloads = withContext(Dispatchers.IO) { graph.downloader.cachedFor(app.owner, app.repo) }
+        if (payloads.isEmpty()) return CachedInstall.EMPTY
+        val local = graph.inspector.installed(app.packageName)
+        val installedCode = local?.versionCode ?: app.installedVersionCode
+        val found = withContext(Dispatchers.IO) {
+            payloads.mapNotNull { file ->
+                val info = graph.inspector.inspect(file)
+                if (info == null) {
+                    runCatching { file.delete() }
+                    return@mapNotNull null
+                }
+                if (info.packageName != app.packageName) return@mapNotNull null
+                if (installedCode > 0L && info.versionCode in 1 until installedCode) return@mapNotNull null
+                file to info
+            }.maxByOrNull { it.second.versionCode }
+        }
+        if (found == null) return CachedInstall.NO_MATCH
+        val (payload, archive) = found
+        Diagnostics.info(
+            "INSTALL",
+            "从本地缓存安装 · ${app.displayName} · ${archive.versionName ?: archive.versionCode}",
+            "文件 ${payload.name}",
+        )
+        if (announce) postMessage("正在使用本地安装包，不联网")
+        launchInstall(
+            InstallPlan(
+                key = app.packageName,
+                owner = app.owner,
+                repo = app.repo,
+                tag = app.latestTag ?: archive.versionName ?: "local",
+                publishedAt = app.latestPublishedAt,
+                asset = ReleaseAsset(
+                    id = 0L,
+                    name = app.latestAssetName?.takeIf { it.isNotBlank() } ?: payload.name,
+                    size = payload.length(),
+                    downloadUrl = "",
+                    digest = null,
+                ),
+                lock = false,
+                existing = app,
+                iconUrl = app.iconUrl,
+                payload = payload,
+            ),
+        )
+        return CachedInstall.LAUNCHED
     }
 
     /**
@@ -1564,7 +1588,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 
-    private suspend fun checkOne(app: TrackedApp) {
+    private suspend fun checkOne(app: TrackedApp, recordFailure: Boolean = true) {
         val local = graph.inspector.installed(app.packageName)
         val base = if (local == null) {
             app.copy(
@@ -1662,12 +1686,23 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
-            graph.library.update(app.packageName) { current ->
-                current.copy(
-                    updateAvailable = false,
-                    lastError = userMessage(t),
-                    lastCheckedAt = System.currentTimeMillis(),
-                )
+            Diagnostics.warn(
+                "RESOLVE",
+                "检查失败 · ${app.displayName}",
+                t.message ?: t.javaClass.simpleName,
+            )
+            // 只是这次检查失败（断网、超时、限流），不能把已确认的「可更新」抹掉：
+            // 抹掉后卡片会从「更新」变成「打开/安装」，用户重连网络也找不到更新入口，
+            // 只能重启应用等启动时的自动检查把状态找回来。
+            // 静默复查（装完/启动时）连错误文案也不写进库：装完离线时卡片会一直挂着
+            // 「无法连接网络」，看起来像安装本身出了问题。
+            if (recordFailure) {
+                graph.library.update(app.packageName) { current ->
+                    current.copy(
+                        lastError = userMessage(t),
+                        lastCheckedAt = System.currentTimeMillis(),
+                    )
+                }
             }
         }
     }
@@ -1691,6 +1726,9 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         }
 
         val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            // 取消后立刻重试时，旧任务还没收尾、新任务已经用同一个 key 入表：
+            // 状态与缓存计划的写回、以及收尾时的移除，都必须确认自己仍是该 key 的当前任务。
+            val self = coroutineContext[Job]
             var payload: File? = plan.payload
             // 安装被系统确认后记下包名，等界面收尾完立刻复查这一个应用。
             var installedPackage: String? = null
@@ -1842,15 +1880,17 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                 // 才会变「已是最新」。这里静默跑，结论已经由「已安装 x」提示过了，不重复弹。
                 installedPackage?.let { refreshAfterInstall(it) }
             } catch (e: CancellationException) {
-                clearDownload(plan.key)
+                if (installJobs[plan.key] === self) clearDownload(plan.key)
                 throw e
             } catch (t: Throwable) {
-                // 已经下载好的包保留，重试时直接复用；只有下载中途的临时文件会被丢弃。
-                val keep = payload?.takeIf { it.isFile }
-                if (keep != null) cachedPlans[plan.key] = plan.copy(payload = keep) else cachedPlans.remove(plan.key)
-                setDownload(plan.key, DownloadView.Failed(plan.asset.name, userMessage(t)))
+                if (installJobs[plan.key] === self) {
+                    // 已经下载好的包保留，重试时直接复用；只有下载中途的临时文件会被丢弃。
+                    val keep = payload?.takeIf { it.isFile }
+                    if (keep != null) cachedPlans[plan.key] = plan.copy(payload = keep) else cachedPlans.remove(plan.key)
+                    setDownload(plan.key, DownloadView.Failed(plan.asset.name, userMessage(t)))
+                }
             } finally {
-                installJobs.remove(plan.key)
+                if (installJobs[plan.key] === self) installJobs.remove(plan.key)
             }
         }
         installJobs[plan.key] = job
@@ -1875,7 +1915,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                 checkJob?.join()
                 val latest = graph.library.apps.value.firstOrNull { it.packageName == packageName } ?: return@launch
                 Diagnostics.info("INSTALL", "安装完成，复查这一个应用 · ${latest.displayName}")
-                runCatching { checkOne(latest) }.onFailure { t ->
+                runCatching { checkOne(latest, recordFailure = false) }.onFailure { t ->
                     Diagnostics.warn(
                         "INSTALL",
                         "安装后复查失败 · ${latest.displayName}",

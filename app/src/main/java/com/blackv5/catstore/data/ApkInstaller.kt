@@ -118,7 +118,14 @@ class ApkInstaller(private val context: Context) {
         sessionId: Int,
     ): Status = suspendCancellableCoroutine { continuation ->
         val action = "${context.packageName}.INSTALL_RESULT.$sessionId"
-        val receiver = object : android.content.BroadcastReceiver() {
+        var receiver: android.content.BroadcastReceiver? = null
+        // 注册与注销都只做一次：取消 / 超时 / 结果回传可能先后到达，重复注销会抛异常。
+        fun unregister() {
+            receiver?.let { runCatching { context.unregisterReceiver(it) } }
+            receiver = null
+        }
+
+        val callback = object : android.content.BroadcastReceiver() {
             override fun onReceive(receiverContext: Context, intent: Intent) {
                 val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1)
                 if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
@@ -128,12 +135,18 @@ class ApkInstaller(private val context: Context) {
                         Intent::class.java,
                     )
                     confirmation?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    if (confirmation != null) {
-                        runCatching { context.startActivity(confirmation) }
+                    val started = confirmation != null && runCatching { context.startActivity(confirmation) }.isSuccess
+                    if (started) return
+                    // 确认界面拉不起来（例如后台启动被拦）时不能干等超时：直接以失败收尾，
+                    // 否则安装会话一直挂着、安装锁也一直被占，后续安装全都失效。
+                    Diagnostics.errorDetail("INSTALL", "无法打开系统安装确认界面", "session $sessionId")
+                    unregister()
+                    if (continuation.isActive) {
+                        continuation.resume(Status(code = -1, message = "无法打开系统安装确认界面，请回到 Cat Store 重试"))
                     }
                     return
                 }
-                runCatching { context.unregisterReceiver(this) }
+                unregister()
                 if (continuation.isActive) {
                     continuation.resume(
                         Status(
@@ -144,12 +157,16 @@ class ApkInstaller(private val context: Context) {
                 }
             }
         }
+        receiver = callback
 
         ContextCompat.registerReceiver(
             context,
-            receiver,
+            callback,
             android.content.IntentFilter(action),
-            ContextCompat.RECEIVER_NOT_EXPORTED,
+            // 回调广播带 action + 限定包名，只有系统安装器会发；用 EXPORTED 是为了兼容部分 ROM
+            // 由安装器进程（而非 system_server）代发结果的情况，NOT_EXPORTED 下这些回调会被拦掉，
+            // 表现为安装确认一直等不到结果、后续安装全被挡住。
+            ContextCompat.RECEIVER_EXPORTED,
         )
 
         val flags = PendingIntentFlags.mutable()
@@ -163,13 +180,13 @@ class ApkInstaller(private val context: Context) {
         try {
             session.commit(pendingIntent.intentSender)
         } catch (e: Exception) {
-            runCatching { context.unregisterReceiver(receiver) }
+            unregister()
             if (continuation.isActive) continuation.resume(Status(code = -1, message = e.message))
         }
 
         continuation.invokeOnCancellation {
-            runCatching { context.unregisterReceiver(receiver) }
-            runCatching { session.close() }
+            // 会话由外层 session.use 关闭，这里只负责注销广播接收器。
+            unregister()
         }
     }
 
