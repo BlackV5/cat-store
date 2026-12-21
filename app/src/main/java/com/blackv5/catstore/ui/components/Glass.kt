@@ -101,9 +101,12 @@ private fun catGlassTint(dark: Boolean, tintAlpha: Float?): Color {
  *   极致档对应 prism 的 haze 混合（72% 的 15.6dp 宽雾 + 28% 清晰底图），高斯卷积混合的等效方差
  *   = 0.72σ²，即 σ_eff = √0.72 σ ≈ 0.8485σ，所以极致档取 0.8485×。pill 的 `dispersion = 0`，
  *   **不做色散**（FlClash 的底栏没有彩虹边）。
- * - **色彩**：只做饱和度提亮（浅 2.1 / 深 1.925），亮度 1、对比度 0 —— 即 prism 的 `_optics` 矩阵。
+ * - **色彩**：只做饱和度提亮（浅 2.1 / 深 1.925），亮度与对比度保持中性 —— 即 prism 的 `_optics` 矩阵。
  *   prism 的 `contrast` 是「底色对过暗/过亮内容自动加深不透明度」，不是 ColorMatrix 对比度，
- *   这里不把它塞进 colorControls（Backdrop 的 brightness 是倍乘，之前误传 0.0x 会把背景压成近黑）。
+ *   这里不把它塞进 colorControls。
+ *   注意 Backdrop 的 `colorControls(brightness, contrast, saturation)`：默认 `brightness = 0`（加性偏移）、
+ *   `contrast = 1`（倍率）、`saturation = 1`；之前误把 brightness 当倍率、传 `brightness = 1 / contrast = 0`，
+ *   结果矩阵退化成「全 0 系数 + 382.5 偏移」整块洗白，浅色下看不出来，深色下底栏直接发白。
  * - **折射**：沿用 prism 的 `bevel = 20dp`、`refraction = 60dp`，并按它的着色器口径裁剪到面板尺寸：
  *   `bevel = min(20dp, 半高 × 0.5)`、`refraction = min(60dp, 半高)`。例如 62dp 高的底栏胶囊
  *   实际是 bevel 15.5dp / refraction 31dp；小提示条也按同一公式自动收敛。
@@ -143,9 +146,10 @@ fun Modifier.catLiquidGlass(
         shape = { shape },
         effects = {
             blur(frost.toPx())
+            // 只提饱和度：brightness 保持默认 0、contrast 保持默认 1（偏移 = 0.5 - 0.5×contrast + brightness）。
             colorControls(
-                contrast = 0f,
-                brightness = 1f,
+                brightness = 0f,
+                contrast = 1f,
                 saturation = if (dark) 1.925f else 2.1f,
             )
             // prism 的折射着色器会把倒角/折射量裁到面板尺寸内，这里用同一口径换算成 Backdrop 参数。
@@ -235,9 +239,13 @@ fun Modifier.catLensGlass(
         backdrop = backdrop,
         shape = { shape },
         effects = {
+            // 深色下按 lift 把镜片提亮到最多 1.33×（prism `LensContent.lit`）。
+            // colorControls 的「倍率」是 contrast（默认 1），brightness 是加性偏移（默认 0）；
+            // 要纯倍率 k 且不抬高黑位，取 contrast = k、brightness = (k - 1) / 2 让偏移抵消为 0。
+            val k = 1f + (if (dark) 0.33f else 0f) * amount
             colorControls(
-                contrast = 0f,
-                brightness = 1f + (if (dark) 0.33f else 0f) * amount,
+                brightness = (k - 1f) * 0.5f,
+                contrast = k,
                 saturation = 1f,
             )
             lens(

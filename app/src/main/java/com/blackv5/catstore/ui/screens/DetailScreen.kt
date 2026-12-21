@@ -157,6 +157,8 @@ fun DetailScreen(
                     onUnlock = { detail.tracked?.let(viewModel::toggleLock) },
                     onSkipVersion = { detail.tracked?.let(viewModel::skipVersion) },
                     onClearSkip = { detail.tracked?.let(viewModel::clearSkippedVersion) },
+                    onIgnoreUpdates = { detail.tracked?.let(viewModel::ignoreAppUpdates) },
+                    onResumeUpdates = { detail.tracked?.let(viewModel::resumeAppUpdates) },
                     onToggleFallback = {
                         detail.tracked?.let {
                             viewModel.setFallbackToOlderReleases(it, !it.fallbackToOlderReleases)
@@ -220,6 +222,8 @@ private fun HeroCard(
     onUnlock: () -> Unit,
     onSkipVersion: () -> Unit,
     onClearSkip: () -> Unit,
+    onIgnoreUpdates: () -> Unit,
+    onResumeUpdates: () -> Unit,
     onToggleFallback: () -> Unit,
     onUninstall: () -> Unit,
     onRemove: () -> Unit,
@@ -346,6 +350,25 @@ private fun HeroCard(
                                 },
                             )
                         }
+                        if (tracked.ignoreUpdates) {
+                            CatMenuItem(
+                                text = "恢复更新提示",
+                                icon = Icons.Outlined.Visibility,
+                                onClick = {
+                                    menuOpen = false
+                                    onResumeUpdates()
+                                },
+                            )
+                        } else {
+                            CatMenuItem(
+                                text = "忽略此应用更新",
+                                icon = Icons.Outlined.VisibilityOff,
+                                onClick = {
+                                    menuOpen = false
+                                    onIgnoreUpdates()
+                                },
+                            )
+                        }
                         if (tracked.updateAvailable && tracked.latestTag != null) {
                             CatMenuItem(
                                 text = "跳过 ${tracked.latestTag}",
@@ -424,6 +447,7 @@ private fun HeroCard(
                                     PinState.MISSING -> append("  ·  锁定文件缺失")
                                     else -> Unit
                                 }
+                                if (tracked.ignoreUpdates) append("  ·  已忽略更新")
                                 tracked.skippedReleaseTag?.let { append("  ·  已跳过 $it") }
                                 append("  ·  签名 ")
                                 append(shortDigest(tracked.signatureSha256))

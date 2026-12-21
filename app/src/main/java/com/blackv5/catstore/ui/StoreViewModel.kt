@@ -291,9 +291,16 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
 
     fun checkUpdates(silent: Boolean = false) {
         if (checkJob?.isActive == true) return
-        val apps = graph.library.apps.value.filter { it.hasRepo }
-        if (apps.isEmpty()) {
+        val linked = graph.library.apps.value.filter { it.hasRepo }
+        if (linked.isEmpty()) {
             if (!silent) postMessage("库里还没有已关联仓库的应用")
+            return
+        }
+        // 被单独忽略更新的应用不参与整库检查：既不会提示更新，也省下一次 Release 请求；
+        // 恢复提示时会单独检修那一个应用把版本信息补齐。
+        val apps = linked.filter { !it.ignoreUpdates }
+        if (apps.isEmpty()) {
+            if (!silent) postMessage("所有应用都已忽略更新，可在应用菜单中恢复提示")
             return
         }
         checkJob = viewModelScope.launch {
@@ -323,6 +330,10 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             postMessage("正在检查，请稍候")
             return
         }
+        if (app.ignoreUpdates) {
+            postMessage("${app.displayName} 已忽略更新，可在菜单中恢复提示")
+            return
+        }
         checkJob = viewModelScope.launch {
             _state.update { it.copy(checkingPackage = app.packageName) }
             try {
@@ -333,6 +344,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             val refreshed = graph.library.apps.value.firstOrNull { it.packageName == app.packageName }
             val text = when {
                 refreshed == null -> "已检查 ${app.displayName}"
+                refreshed.ignoreUpdates -> "${app.displayName} 已忽略更新，可在菜单中恢复提示"
                 refreshed.lastError != null -> "${app.displayName} 检查失败：${refreshed.lastError}"
                 refreshed.updateAvailable -> {
                     val version = refreshed.latestVersion.orEmpty()
@@ -516,6 +528,39 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             val refreshed = graph.library.apps.value.firstOrNull { it.packageName == app.packageName }
             if (refreshed != null) checkOne(refreshed)
             postMessage("已恢复提示该版本")
+        }
+    }
+
+    /**
+     * 单独忽略这个应用的更新：只影响这一个应用，保留它的记录和安装状态。
+     * 检查时仍会刷新最新版本信息，但不再提示「可更新」；整库检查也会跳过它。
+     */
+    fun ignoreAppUpdates(app: TrackedApp) {
+        if (!app.hasRepo) {
+            postMessage("请先关联仓库，再忽略更新")
+            return
+        }
+        viewModelScope.launch {
+            graph.library.update(app.packageName) {
+                it.copy(ignoreUpdates = true, updateAvailable = false, lastError = null)
+            }
+            Diagnostics.info(
+                "LIBRARY",
+                "忽略应用更新 · ${app.displayName}",
+                "最新 ${app.latestTag ?: "—"} · ${app.latestAssetName ?: "—"} · 已装 ${app.currentVersion ?: "—"}",
+            )
+            postMessage("已忽略 ${app.displayName} 的更新，可在菜单中恢复提示")
+        }
+    }
+
+    /** 取消对某个应用的更新忽略，并立刻按当前 Release 重新检查一次。 */
+    fun resumeAppUpdates(app: TrackedApp) {
+        viewModelScope.launch {
+            graph.library.update(app.packageName) { it.copy(ignoreUpdates = false) }
+            Diagnostics.info("LIBRARY", "恢复应用更新提示 · ${app.displayName}", "")
+            val refreshed = graph.library.apps.value.firstOrNull { it.packageName == app.packageName }
+            if (refreshed != null) runCatching { checkOne(refreshed) }
+            postMessage("已恢复 ${app.displayName} 的更新提示")
         }
     }
 
@@ -1840,7 +1885,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                             plan.tag,
                             plan.asset.name,
                         ),
-                        updateAvailable = !confirmed,
+                        updateAvailable = !confirmed && !base.ignoreUpdates,
                         lastError = if (confirmed) null else "安装结果未确认，请重新检查更新",
                         lastCheckedAt = System.currentTimeMillis(),
                     )

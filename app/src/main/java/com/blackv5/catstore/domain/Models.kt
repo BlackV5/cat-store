@@ -80,6 +80,11 @@ data class TrackedApp(
     val fallbackToOlderReleases: Boolean = false,
     /** 用户主动跳过的版本 tag，命中时不再提示更新；出现更新的版本后自动失效。 */
     val skippedReleaseTag: String? = null,
+    /**
+     * 单独忽略这个应用的更新：检查时照常刷新最新版本信息，但不再提示「可更新」，
+     * 也不会被整库检查扫到；只有用户手动恢复才解除。与「跳过某个版本」互不影响。
+     */
+    val ignoreUpdates: Boolean = false,
     val latestTag: String? = null,
     val latestAssetName: String? = null,
     val latestPublishedAt: Long? = null,

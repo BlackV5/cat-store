@@ -32,6 +32,8 @@ import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Upload
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -244,6 +246,8 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                             onDismiss = { viewModel.dismissDownload(app.packageName) },
                             onPickAsset = { viewModel.openAssetPicker(app) },
                             onUnlock = { viewModel.toggleLock(app) },
+                            onIgnoreUpdates = { viewModel.ignoreAppUpdates(app) },
+                            onResumeUpdates = { viewModel.resumeAppUpdates(app) },
                         )
                     }
                 }
@@ -271,6 +275,8 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                             onDismiss = { viewModel.dismissDownload(app.packageName) },
                             onPickAsset = { viewModel.openAssetPicker(app) },
                             onUnlock = { viewModel.toggleLock(app) },
+                            onIgnoreUpdates = { viewModel.ignoreAppUpdates(app) },
+                            onResumeUpdates = { viewModel.resumeAppUpdates(app) },
                         )
                     }
                 }
@@ -445,6 +451,8 @@ private fun LibraryCard(
     onDismiss: () -> Unit,
     onPickAsset: () -> Unit,
     onUnlock: () -> Unit,
+    onIgnoreUpdates: () -> Unit,
+    onResumeUpdates: () -> Unit,
 ) {
     val error = app.lastError
     // 长按出菜单而不是直接问「要不要移除」：单个应用的检查更新、从本地安装都需要一个入口，
@@ -666,6 +674,26 @@ private fun LibraryCard(
                         onInstallLocal()
                     },
                 )
+                // 忽略更新只针对这一个应用，不删记录也不影响其它应用；恢复时会立刻重新检查一次。
+                if (app.ignoreUpdates) {
+                    CatMenuItem(
+                        text = "恢复更新提示",
+                        icon = Icons.Outlined.Visibility,
+                        onClick = {
+                            menuOpen = false
+                            onResumeUpdates()
+                        },
+                    )
+                } else {
+                    CatMenuItem(
+                        text = "忽略此应用更新",
+                        icon = Icons.Outlined.VisibilityOff,
+                        onClick = {
+                            menuOpen = false
+                            onIgnoreUpdates()
+                        },
+                    )
+                }
                 CatMenuDivider()
                 CatMenuItem(
                     text = "从应用库移除",
@@ -718,6 +746,11 @@ private fun VersionLine(
         app.pinState == PinState.STALE -> {
             text = if (target != null) "锁定的变体已不提供 · 改用 $target" else "锁定的变体已不提供"
             color = MaterialTheme.colorScheme.error
+        }
+
+        app.ignoreUpdates && !app.updateAvailable -> {
+            text = if (target != null) "已忽略更新 · 最新 $target" else "已忽略更新"
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         }
 
         app.skippedReleaseTag != null && !app.updateAvailable -> {

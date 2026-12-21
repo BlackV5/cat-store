@@ -228,7 +228,7 @@ object UpdateResolver {
                     append(env)
                     append("\n已装 ${app.installedVersionName ?: "—"} (versionCode ${app.installedVersionCode})")
                     append("\n  来源 tag ${app.installedTag ?: "—"} · 发布时间 ${stamp(app.installedPublishedAt)} · digest ${shortDigest(app.installedDigest)}")
-                    append("\n  跳过 tag ${app.skippedReleaseTag ?: "—"}")
+                    append("\n  忽略更新 ${if (app.ignoreUpdates) "是" else "否"} · 跳过 tag ${app.skippedReleaseTag ?: "—"}")
                     val pin = app.pin
                     if (pin != null) {
                         val fileAbi = AssetIdentity.abiOf(pin.assetName)
@@ -497,6 +497,12 @@ object UpdateResolver {
     ): UpdateDecision {
         fun yes(reason: String) = UpdateDecision(true, reason)
         fun no(reason: String) = UpdateDecision(false, reason)
+
+        // 用户单独忽略了这个应用的更新：任何候选都判否，只刷新最新版本信息。
+        // 放在最前面：与跳过某个版本、锁定、预发布等规则无关，恢复后按原规则重新判定。
+        if (app.ignoreUpdates) {
+            return no("该应用已被单独忽略更新（ignoreUpdates=true）")
+        }
 
         // 用户主动跳过的版本：同一 tag 再出现时一律不再提示。
         // 出现比它更新的版本后由 checkOne 清掉跳过标记。
