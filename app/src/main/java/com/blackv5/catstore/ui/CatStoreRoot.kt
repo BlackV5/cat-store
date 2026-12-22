@@ -1,24 +1,13 @@
 package com.blackv5.catstore.ui
 
 import android.app.Activity
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -46,6 +35,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Explore
@@ -61,7 +51,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -75,11 +67,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -159,14 +157,62 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
     val liquidGlass = liquidGlassMode != LiquidGlassMode.NONE
     val liquidGlassUltra = liquidGlassMode == LiquidGlassMode.ULTRA
 
-    // 二级界面打开时主页面不销毁、只在下面左移一小段并压暗（iOS push 的层次感），
-    // 这样滚动位置、输入状态、分页位置都不会因为进出二级页丢失。
+    // 二级界面打开时主页面不销毁、只在下面退让并压暗，滚动位置、输入状态、分页位置都保留。
     val overlayPresent = state.overlay != null
-    val mainParallax by animateFloatAsState(
-        targetValue = if (overlayPresent) 1f else 0f,
-        animationSpec = tween(360, easing = FastOutSlowInEasing),
-        label = "mainParallax",
-    )
+    // 全局唯一的页面转场进度：0 = 停在主页面，1 = 二级页完全铺开。
+    //
+    // 进入和退出共用同一个时长、同一条缓动（互逆，所以进入和退出的观感完全一致），
+    // 主页面退让、二级页展开、底栏沉降全部由这一个值驱动；所有二级页（仓库详情 / 导入 /
+    // 关于 / 故障日志 / 主题）走同一套「一镜到底」容器展开动画，从用户点下去的位置长出来，
+    // 返回时再收回同一个点。
+    val overlayMotion = remember { Animatable(if (overlayPresent) 1f else 0f) }
+    // 退场时 state.overlay 已经清空，但动画还要把旧页面画完，所以记一下最后显示的二级页。
+    val retainedOverlay = remember { mutableStateOf<Overlay?>(null) }
+    val activeOverlay = state.overlay
+    SideEffect {
+        if (activeOverlay != null && retainedOverlay.value != activeOverlay) {
+            retainedOverlay.value = activeOverlay
+        }
+    }
+    val shownOverlay = activeOverlay ?: retainedOverlay.value
+    // 转场原点（相对根布局的 0..1 归一化坐标）：进入时取用户点击的位置，退出沿用进入时的原点。
+    val motionOrigin = remember { mutableStateOf(Offset(0.5f, 0.5f)) }
+    // 根布局尺寸与最近一次按下的位置（根坐标），用于算上面的原点。
+    val rootSize = remember { mutableStateOf(IntSize.Zero) }
+    val lastPress = remember { mutableStateOf<Offset?>(null) }
+    // 动画结束后把底栏从组合里拿掉（否则空转着采样背景层很费）；恢复时先装回去再动画。
+    var dockComposed by remember { mutableStateOf(!overlayPresent) }
+    LaunchedEffect(overlayPresent) {
+        if (overlayPresent) {
+            val size = rootSize.value
+            val press = lastPress.value
+            motionOrigin.value = if (size.width > 0 && size.height > 0 && press != null) {
+                Offset(
+                    (press.x / size.width).coerceIn(0f, 1f),
+                    (press.y / size.height).coerceIn(0f, 1f),
+                )
+            } else {
+                Offset(0.5f, 0.5f)
+            }
+            overlayMotion.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(OverlayMotionMillis, easing = OverlayEasing),
+            )
+            if (overlayMotion.value == 1f) dockComposed = false
+        } else {
+            dockComposed = true
+            overlayMotion.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(OverlayMotionMillis, easing = OverlayEasing),
+            )
+            // 退场动画播完再清详情/导入数据，保证缩回去的过程中页面内容还在。
+            viewModel.clearOverlayContent()
+        }
+    }
+    // 只在进度离开 0 时才需要继续画二级页；用 derivedStateOf 把「每帧变化的进度」收敛成布尔值，
+    // 避免根布局每一帧都重组（所有动画数值都在 graphicsLayer 的 lambda 里按绘制阶段读取）。
+    val overlayAnimating by remember { derivedStateOf { overlayMotion.value > 0f } }
+    val overlayRendered = overlayPresent || overlayAnimating
     val overlayInteraction = remember { MutableInteractionSource() }
 
     CatStoreTheme(
@@ -196,7 +242,19 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background),
+                    .background(MaterialTheme.colorScheme.background)
+                    .onSizeChanged { rootSize.value = it }
+                    // 只旁听、不消费：记住最近一次按下的位置，作为二级页「一镜到底」的展开原点。
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Final)
+                                if (event.type == PointerEventType.Press) {
+                                    event.changes.firstOrNull()?.let { lastPress.value = it.position }
+                                }
+                            }
+                        }
+                    },
             ) {
                 // 内容层：主页面 + 二级界面，整层被 layerBackdrop 录制。
                 // 底栏玻璃放在这层之外（下面的兄弟节点），才能读回这张图做模糊与折射。
@@ -205,15 +263,15 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
                         .fillMaxSize()
                         .layerBackdrop(backdrop),
                 ) {
-                    // 主页面常驻：二级界面进出时它不销毁，只在下面左移 1/4 屏 + 轻微缩小 + 压暗
-                    // （360ms），滚动位置、输入状态、分页位置全部保留。压暗用黑色遮罩而不是 alpha：
+                    // 主页面常驻：二级界面进出时它不销毁，按同一进度整体缩小并压暗退到后面
+                    // （「一镜到底」的景深：旧页面往后收，新页面从中间展开），
+                    // 滚动位置、输入状态、分页位置全部保留。压暗用黑色遮罩而不是 alpha：
                     // 浅色主题下页面 alpha 叠在白底上等于没压暗。
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                translationX = -size.width * 0.25f * mainParallax
-                                val scale = 1f - 0.04f * mainParallax
+                                val scale = 1f - 0.06f * overlayMotion.value
                                 scaleX = scale
                                 scaleY = scale
                             },
@@ -242,41 +300,53 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
                                 }
                             }
                         }
-                        if (mainParallax > 0f) {
+                        if (overlayRendered) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .background(Color.Black.copy(alpha = 0.32f * mainParallax)),
+                                    // graphicsLayer 必须写在 background 前面（左边）：修饰符从左往右
+                                    // 一层层包住后面的内容，写在后面的话背景在层外，alpha 管不到它，
+                                    // 遮罩会一直是不透明纯黑。
+                                    .graphicsLayer { alpha = 0.34f * overlayMotion.value }
+                                    .background(Color.Black),
                             )
                         }
                     }
 
-                    // 二级界面层：AnimatedContent 负责新页推入 / 返回滑出；
-                    // 只做 overlay 自身动画，主页面在外面自己同步退让。
-                    AnimatedContent(
-                        targetState = state.overlay,
-                        transitionSpec = { catOverlayTransition() },
-                        contentKey = { it?.routeKey() ?: "none" },
-                        label = "catOverlay",
-                        modifier = Modifier.fillMaxSize(),
-                    ) { overlay ->
-                        if (overlay != null) {
-                            // 全屏外框吃掉空白处的点击，避免透过二级界面点到下面的主页面。
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clickable(
-                                        interactionSource = overlayInteraction,
-                                        indication = null,
-                                        onClick = {},
-                                    ),
-                            ) {
-                                when (overlay) {
+                    // 二级界面层：所有二级页共用同一套「一镜到底」容器展开转场——
+                    // 以点击位置为原点，整页从 [OverlayStartScale] 倍放大到 1 倍铺满，
+                    // 圆角同步从 28dp 收平、前 30% 进度内透明度提满（避免两张页面长时间叠影）。
+                    // 进入与退出是同一段动画的正反播放：返回时页面缩回点开它的位置。
+                    if (overlayRendered && shownOverlay != null) {
+                        // 全屏外框吃掉空白处的点击，避免透过二级界面点到下面的主页面。
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    val p = overlayMotion.value
+                                    val s = OverlayStartScale + (1f - OverlayStartScale) * p
+                                    val origin = motionOrigin.value
+                                    transformOrigin = TransformOrigin(origin.x, origin.y)
+                                    scaleX = s
+                                    scaleY = s
+                                    alpha = (p / 0.30f).coerceIn(0f, 1f)
+                                    val radius = 28.dp.toPx() * (1f - p)
+                                    shape = RoundedCornerShape(radius)
+                                    clip = radius > 0.5f
+                                }
+                                .clickable(
+                                    interactionSource = overlayInteraction,
+                                    indication = null,
+                                    onClick = {},
+                                ),
+                        ) {
+                            key(shownOverlay.routeKey()) {
+                                when (shownOverlay) {
                                     is Overlay.Repo -> DetailScreen(
                                         state = state,
                                         viewModel = viewModel,
-                                        owner = overlay.owner,
-                                        repo = overlay.repo,
+                                        owner = shownOverlay.owner,
+                                        repo = shownOverlay.repo,
                                     )
 
                                     Overlay.Import -> ImportScreen(state = state, viewModel = viewModel)
@@ -293,27 +363,21 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
                 }
 
                 // 悬浮底栏：玻璃需要采样内容层，所以放在 layerBackdrop 之外的兄弟层。
-                // 进入二级界面时向下滑出并淡出，返回时等旧页快滑走了再滑回来。
-                AnimatedVisibility(
-                    visible = !overlayPresent,
-                    enter = slideInVertically(
-                        animationSpec = tween(320, delayMillis = 240, easing = FastOutSlowInEasing),
-                    ) { height -> height } + fadeIn(
-                        animationSpec = tween(200, delayMillis = 240),
-                    ),
-                    exit = slideOutVertically(
-                        animationSpec = tween(220, easing = FastOutSlowInEasing),
-                    ) { height -> height / 2 } + fadeOut(
-                        animationSpec = tween(180),
-                    ),
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                ) {
-                    CatBottomBar(
-                        selected = state.tab,
-                        onSelect = viewModel::selectTab,
-                        floating = state.settings.floatingBottomBar,
-                        liquidGlass = liquidGlass,
-                    )
+                // 随转场进度整体下沉 / 升回，不做淡入淡出：玻璃节点带 alpha < 1 时，
+                // 半透明的玻璃会和下面没模糊的页面混合，底下的字就「透」进底栏里（v1.0.37 修）。
+                if (dockComposed) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .graphicsLayer { translationY = size.height * overlayMotion.value },
+                    ) {
+                        CatBottomBar(
+                            selected = state.tab,
+                            onSelect = viewModel::selectTab,
+                            floating = state.settings.floatingBottomBar,
+                            liquidGlass = liquidGlass,
+                        )
+                    }
                 }
 
                 // 提示条浮在导航之上，否则会被底栏压住。
@@ -340,34 +404,17 @@ fun CatStoreRoot(viewModel: StoreViewModel) {
 }
 
 /**
- * 二级界面的转场规格（iOS 导航推入 / 返回）：
- * - 进入（360ms）：新页从右侧整屏滑入；主页面在下面同步左移 1/4 屏 + 轻微缩小 + 压暗（见 mainParallax）；
- * - 返回（360ms）：旧页整屏向右滑出；主页面同步右移回原位并解除缩小与压暗。
- * 全程 FastOutSlowInEasing 360ms，和系统级页面转场接近，没有硬切。
+ * 全局页面转场参数（二级界面「一镜到底」式容器展开）。
+ *
+ * 进入与退出都用同一组参数（同一段动画的正反播放），所以「进去」和「回来」的节奏完全一致；
+ * 所有二级页共用这套参数，不存在某个页面动画不一样的情况。
+ * 缓动取 Material 的强调型减速曲线：起步快、收尾慢，展开感更连贯。
  */
-private fun AnimatedContentTransitionScope<Overlay?>.catOverlayTransition(): ContentTransform {
-    return if (targetState != null) {
-        // 进入：只有新页在动；null（空内容）直接以 1ms 淡出，不产生多余过渡。
-        (
-            slideInHorizontally(
-                animationSpec = tween(360, easing = FastOutSlowInEasing),
-            ) { width -> width } +
-                fadeIn(animationSpec = tween(180, delayMillis = 60))
-            ).togetherWith(
-            fadeOut(animationSpec = tween(1)),
-        )
-    } else {
-        // 返回：旧页整屏右滑 + 淡出；目标为 null（不渲染内容），主页面在下面同步滑回。
-        fadeIn(animationSpec = tween(1)).togetherWith(
-            slideOutHorizontally(
-                animationSpec = tween(360, easing = FastOutSlowInEasing),
-            ) { width -> width } +
-                fadeOut(animationSpec = tween(240, delayMillis = 60)),
-        )
-    }
-}
+private const val OverlayMotionMillis = 360
+private const val OverlayStartScale = 0.84f
+private val OverlayEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
-/** AnimatedContent 的内容 key：返回主页面（null）与各二级页互不复用组合状态。 */
+/** 二级页的内容 key：不同二级页之间不复用组合状态。 */
 private fun Overlay.routeKey(): String = when (this) {
     is Overlay.Repo -> "repo:$owner/$repo"
     Overlay.Import -> "import"

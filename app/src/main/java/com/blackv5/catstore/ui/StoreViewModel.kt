@@ -52,7 +52,13 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
     private val _state = MutableStateFlow(StoreUiState(settings = graph.initialSettings))
     val state: StateFlow<StoreUiState> = _state.asStateFlow()
 
-    private val installJobs = mutableMapOf<String, Job>()
+    /**
+     * 每个应用当前进行中的下载/安装任务。
+     *
+     * 用并发 Map：下载进度回调在 IO 线程上，会读这张表确认自己还是「当前任务」才允许写状态
+     * （见 [launchInstall] 里的 publish）；普通 HashMap 跨线程读会读到过期视图。
+     */
+    private val installJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
 
     /**
      * 安装阶段串行：下载可以并行，但「提交系统安装会话 + 等用户确认」必须一个一个来。
@@ -166,10 +172,20 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         _state.update {
             it.copy(
                 overlay = null,
+                assetPicker = null,
+            )
+        }
+        // 二级页自己的数据（详情、导入状态）等退场动画播完再清：立刻清的话，
+        // 页面在缩回去的这 360ms 里内容会先变空，观感是「页面先白一下再消失」。
+    }
+
+    /** 二级页退场动画结束后调用：释放只属于二级页的数据。 */
+    fun clearOverlayContent() {
+        _state.update {
+            it.copy(
                 detail = null,
                 detailError = null,
                 importState = ImportUiState(),
-                assetPicker = null,
             )
         }
     }
@@ -1777,11 +1793,18 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             // 取消后立刻重试时，旧任务还没收尾、新任务已经用同一个 key 入表：
             // 状态与缓存计划的写回、以及收尾时的移除，都必须确认自己仍是该 key 的当前任务。
             val self = coroutineContext[Job]
+            // 所有对外的下载状态都只能由「仍是当前任务的自己」写入。
+            // 取消下载是先把自己从 installJobs 摘掉再 cancel，而下载线程可能刚好读完一块数据、
+            // 在检查取消之前发出最后一次进度回调：不校验身份的话会把刚清掉的 Running 状态又写回来，
+            // 卡片上会重新冒出 ✕ 且再也不会自己消失 —— 表现就是「取消要点两次 ✕」（v1.0.37 修）。
+            fun publish(view: DownloadView) {
+                if (installJobs[plan.key] === self) setDownload(plan.key, view)
+            }
             var payload: File? = plan.payload
             // 安装被系统确认后记下包名，等界面收尾完立刻复查这一个应用。
             var installedPackage: String? = null
             try {
-                setDownload(plan.key, initial)
+                publish(initial)
                 if (payload == null) {
                     val downloaded = graph.downloader.download(
                         asset = plan.asset,
@@ -1790,8 +1813,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                         tag = plan.tag,
                         mirrors = graph.settings.current.mirrors,
                         onProgress = { progress: DownloadProgress ->
-                            setDownload(
-                                plan.key,
+                            publish(
                                 DownloadView.Running(
                                     assetName = plan.asset.name,
                                     received = progress.received,
@@ -1805,7 +1827,8 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                     payload = downloaded.file
                 }
 
-                setDownload(plan.key, DownloadView.Installing(plan.asset.name, assetId))
+                publish(DownloadView.Installing(plan.asset.name, assetId))
+
                 // 下载可以并行，安装会话必须串行提交：系统同一时间只保留一个待确认的安装流程，
                 // 同时提交时会有一个直接以「安装已取消」失败。排队在这里发生，界面各自显示「正在安装…」。
                 installGate.withLock {
@@ -1907,7 +1930,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                     )
                     if (confirmed) {
                         installedPackage = archive.packageName
-                        setDownload(plan.key, DownloadView.Done(plan.asset.name, assetId))
+                        publish(DownloadView.Done(plan.asset.name, assetId))
                         val version = updated.installedVersionName?.takeIf { it.isNotBlank() }
                         postMessage(
                             if (version != null) {
@@ -1917,14 +1940,14 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                             },
                         )
                     } else {
-                        clearDownload(plan.key)
+                        if (installJobs[plan.key] === self) clearDownload(plan.key)
                         postMessage("安装已提交，但系统还未确认新版本，请稍后重新检查更新")
                     }
                     // 安装包留在缓存里：同一版本要重装、或卸载后再装，都不用重新下载。
                     payload = null
                 }
                 delay(2200)
-                clearDownload(plan.key)
+                if (installJobs[plan.key] === self) clearDownload(plan.key)
                 // 装完立刻复查这一个应用：不复查的话库里还挂着「可更新」，用户得自己再点一次
                 // 才会变「已是最新」。这里静默跑，结论已经由「已安装 x」提示过了，不重复弹。
                 installedPackage?.let { refreshAfterInstall(it) }
@@ -1936,7 +1959,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                     // 已经下载好的包保留，重试时直接复用；只有下载中途的临时文件会被丢弃。
                     val keep = payload?.takeIf { it.isFile }
                     if (keep != null) cachedPlans[plan.key] = plan.copy(payload = keep) else cachedPlans.remove(plan.key)
-                    setDownload(plan.key, DownloadView.Failed(plan.asset.name, userMessage(t), assetId))
+                    publish(DownloadView.Failed(plan.asset.name, userMessage(t), assetId))
                 }
             } finally {
                 if (installJobs[plan.key] === self) installJobs.remove(plan.key)
