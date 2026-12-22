@@ -16,7 +16,9 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -203,8 +205,14 @@ fun DetailScreen(
                         release = release,
                         tracked = detail.tracked,
                         isNewest = release.id == detail.releases.first().id,
+                        // 详情页的下载状态只有一个（按应用/仓库聚合），传到每个附件行：
+                        // 正在下的那一行直接就地显示进度、取消与重试，不用滚回顶部去找状态卡。
+                        download = download,
                         onInstall = { asset -> viewModel.installFromDetail(asset, lock = false) },
                         onLock = { asset -> viewModel.lockFromDetail(asset) },
+                        onCancelDownload = { viewModel.cancelDownload(downloadKey) },
+                        onDismissDownload = { viewModel.dismissDownload(downloadKey) },
+                        onRetryDownload = { viewModel.retryDownload(downloadKey, detail.tracked) },
                     )
                 }
             }
@@ -605,8 +613,12 @@ private fun ReleaseSection(
     release: ReleaseInfo,
     tracked: TrackedApp?,
     isNewest: Boolean,
+    download: DownloadView?,
     onInstall: (ReleaseAsset) -> Unit,
     onLock: (ReleaseAsset) -> Unit,
+    onCancelDownload: () -> Unit,
+    onDismissDownload: () -> Unit,
+    onRetryDownload: () -> Unit,
 ) {
     var expanded by remember(release.id) { mutableStateOf(isNewest) }
     val apks = release.assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
@@ -697,8 +709,12 @@ private fun ReleaseSection(
                         asset = asset,
                         pinned = pinKey != null && pinKey == AssetIdentity.stableKey(asset.name),
                         canLock = tracked != null,
+                        download = download?.takeIf { it.belongsTo(asset) },
                         onInstall = { onInstall(asset) },
                         onLock = { onLock(asset) },
+                        onCancel = onCancelDownload,
+                        onDismiss = onDismissDownload,
+                        onRetry = onRetryDownload,
                     )
                 }
             }
@@ -706,81 +722,177 @@ private fun ReleaseSection(
     }
 }
 
+/** 这条下载状态是不是属于这个附件：有远程 id 时按 id 精确匹配，本地缓存安装退化成按文件名匹配。 */
+private fun DownloadView.belongsTo(asset: ReleaseAsset): Boolean {
+    val id = assetId
+    return if (id != null) id == asset.id else assetName == asset.name
+}
+
 @Composable
 private fun AssetRow(
     asset: ReleaseAsset,
     pinned: Boolean,
     canLock: Boolean,
+    download: DownloadView?,
     onInstall: () -> Unit,
     onLock: () -> Unit,
+    onCancel: () -> Unit,
+    onDismiss: () -> Unit,
+    onRetry: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = asset.name,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(
-                modifier = Modifier.padding(top = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+    val active = download is DownloadView.Running || download is DownloadView.Installing
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = formatBytes(asset.size),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = asset.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                AssetIdentity.abiOf(asset.name)?.let { abi ->
-                    StatusPill(
-                        text = abi,
-                        container = catBlockColor(),
-                        content = MaterialTheme.colorScheme.onSurfaceVariant,
+                Row(
+                    modifier = Modifier.padding(top = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = formatBytes(asset.size),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    AssetIdentity.abiOf(asset.name)?.let { abi ->
+                        StatusPill(
+                            text = abi,
+                            container = catBlockColor(),
+                            content = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (pinned) {
+                        Icon(
+                            imageVector = Icons.Outlined.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Text(
+                            text = "已锁定",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(start = 8.dp),
+            ) {
+                // 正在下载/安装这一个文件时，同一个位置的按钮变成「取消」：
+                // 不用另找入口，也不会因为再点一次只弹出「该任务正在进行中」。
+                if (active) {
+                    CatSecondaryIconButton(
+                        icon = Icons.Outlined.Close,
+                        contentDescription = "取消下载 ${asset.name}",
+                        onClick = onCancel,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                } else {
+                    CatSecondaryIconButton(
+                        icon = Icons.Outlined.Download,
+                        contentDescription = "下载并安装 ${asset.name}",
+                        onClick = onInstall,
+                        tint = if (download is DownloadView.Done) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
                     )
                 }
-                if (pinned) {
-                    Icon(
-                        imageVector = Icons.Outlined.Lock,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(12.dp),
-                    )
-                    Text(
-                        text = "已锁定",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                if (canLock) {
+                    CatSecondaryIconButton(
+                        icon = Icons.Outlined.Lock,
+                        contentDescription = if (pinned) "已锁定" else "锁定此文件",
+                        onClick = onLock,
+                        tint = if (pinned) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                     )
                 }
             }
         }
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.padding(start = 8.dp),
-        ) {
-            CatSecondaryIconButton(
-                icon = Icons.Outlined.Download,
-                contentDescription = "下载并安装 ${asset.name}",
-                onClick = onInstall,
+        if (download != null) {
+            AssetDownloadStatus(
+                download = download,
+                onDismiss = onDismiss,
+                onRetry = onRetry,
+                modifier = Modifier.padding(top = 8.dp),
             )
-            if (canLock) {
-                CatSecondaryIconButton(
-                    icon = Icons.Outlined.Lock,
-                    contentDescription = if (pinned) "已锁定" else "锁定此文件",
-                    onClick = onLock,
-                    tint = if (pinned) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
         }
+    }
+}
+
+/** 附件行内的下载详情：进度、安装中、失败重试、完成，全部贴在用户刚才点的那一行下面。 */
+@Composable
+private fun AssetDownloadStatus(
+    download: DownloadView,
+    onDismiss: () -> Unit,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    when (download) {
+        is DownloadView.Running -> ProgressBlock(
+            received = download.received,
+            total = download.total,
+            source = download.source,
+            modifier = modifier,
+        )
+
+        is DownloadView.Installing -> Row(
+            modifier = modifier,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+            Text(
+                text = "正在安装…",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        }
+
+        is DownloadView.Failed -> Row(
+            modifier = modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.ErrorOutline,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = download.message,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.weight(1f).padding(start = 6.dp),
+            )
+            CatTextButton(text = "重试", onClick = onRetry)
+            CatTextButton(text = "关闭", onClick = onDismiss)
+        }
+
+        is DownloadView.Done -> Text(
+            text = "安装完成",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = modifier,
+        )
     }
 }

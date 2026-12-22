@@ -29,18 +29,34 @@ sealed interface Overlay {
 }
 
 sealed interface DownloadView {
+    val assetName: String
+
+    /** 远程 Release 附件的 id；本地缓存安装没有远程 id 时为 null，只能按文件名匹配。 */
+    val assetId: Long?
+
     data class Running(
-        val assetName: String,
+        override val assetName: String,
         val received: Long,
         val total: Long?,
         val source: String,
+        override val assetId: Long? = null,
     ) : DownloadView
 
-    data class Installing(val assetName: String) : DownloadView
+    data class Installing(
+        override val assetName: String,
+        override val assetId: Long? = null,
+    ) : DownloadView
 
-    data class Failed(val assetName: String, val message: String) : DownloadView
+    data class Failed(
+        override val assetName: String,
+        val message: String,
+        override val assetId: Long? = null,
+    ) : DownloadView
 
-    data class Done(val assetName: String) : DownloadView
+    data class Done(
+        override val assetName: String,
+        override val assetId: Long? = null,
+    ) : DownloadView
 }
 
 data class RepoDetailState(

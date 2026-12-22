@@ -1758,15 +1758,18 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             return
         }
 
+        // 详情页按附件 id 把进度挂到对应那一行（本地缓存安装 id=0，退化成按文件名匹配）。
+        val assetId = plan.asset.id.takeIf { it > 0L }
         val initial = if (plan.payload != null) {
             // 本地已有安装包：直接从「安装」开始，不再走下载态。
-            DownloadView.Installing(plan.asset.name)
+            DownloadView.Installing(plan.asset.name, assetId)
         } else {
             DownloadView.Running(
                 assetName = plan.asset.name,
                 received = 0L,
                 total = plan.asset.size.takeIf { it > 0L },
                 source = "准备下载",
+                assetId = assetId,
             )
         }
 
@@ -1794,6 +1797,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                                     received = progress.received,
                                     total = progress.total,
                                     source = progress.source,
+                                    assetId = assetId,
                                 ),
                             )
                         },
@@ -1801,7 +1805,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                     payload = downloaded.file
                 }
 
-                setDownload(plan.key, DownloadView.Installing(plan.asset.name))
+                setDownload(plan.key, DownloadView.Installing(plan.asset.name, assetId))
                 // 下载可以并行，安装会话必须串行提交：系统同一时间只保留一个待确认的安装流程，
                 // 同时提交时会有一个直接以「安装已取消」失败。排队在这里发生，界面各自显示「正在安装…」。
                 installGate.withLock {
@@ -1903,7 +1907,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                     )
                     if (confirmed) {
                         installedPackage = archive.packageName
-                        setDownload(plan.key, DownloadView.Done(plan.asset.name))
+                        setDownload(plan.key, DownloadView.Done(plan.asset.name, assetId))
                         val version = updated.installedVersionName?.takeIf { it.isNotBlank() }
                         postMessage(
                             if (version != null) {
@@ -1932,7 +1936,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                     // 已经下载好的包保留，重试时直接复用；只有下载中途的临时文件会被丢弃。
                     val keep = payload?.takeIf { it.isFile }
                     if (keep != null) cachedPlans[plan.key] = plan.copy(payload = keep) else cachedPlans.remove(plan.key)
-                    setDownload(plan.key, DownloadView.Failed(plan.asset.name, userMessage(t)))
+                    setDownload(plan.key, DownloadView.Failed(plan.asset.name, userMessage(t), assetId))
                 }
             } finally {
                 if (installJobs[plan.key] === self) installJobs.remove(plan.key)

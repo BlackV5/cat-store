@@ -599,7 +599,10 @@ fun ProgressBlock(
             )
             Text(
                 text = if (fraction != null) {
-                    "${(fraction * 100).toInt()}%  ·  ${formatBytes(received)} / ${formatBytes(total!!)}"
+                    // received=0 时 formatBytes 会返回「未知」，进度行读成「0% · 未知 / 10.7 MB」很怪，
+                    // 有总大小时把已下字节明确写成 0 B。
+                    val done = if (received <= 0L) "0 B" else formatBytes(received)
+                    "${(fraction * 100).toInt()}%  ·  $done / ${formatBytes(total!!)}"
                 } else {
                     formatBytes(received)
                 },
