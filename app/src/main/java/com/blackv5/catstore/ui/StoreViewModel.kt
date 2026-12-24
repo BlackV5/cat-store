@@ -85,14 +85,18 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             graph.library.apps.collect { apps ->
                 _state.update { current ->
                     val detail = current.detail
+                    // 详情页对应的跟踪记录：优先按打开时那条记录的包名匹配，
+                    // 只有从「发现」搜进来（没有 packageName）才退回按 owner/repo 找第一条。
+                    val hint = (current.overlay as? Overlay.Repo)?.packageName
                     current.copy(
                         library = apps,
                         libraryLoading = false,
                         detail = detail?.copy(
-                            tracked = apps.firstOrNull {
-                                it.owner.equals(detail.summary.owner, true) &&
-                                    it.repo.equals(detail.summary.name, true)
-                            },
+                            tracked = apps.firstOrNull { hint != null && it.packageName == hint }
+                                ?: apps.firstOrNull {
+                                    it.owner.equals(detail.summary.owner, true) &&
+                                        it.repo.equals(detail.summary.name, true)
+                                },
                         ),
                     )
                 }
@@ -153,16 +157,16 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 
-    fun openRepo(owner: String, repo: String) {
+    fun openRepo(owner: String, repo: String, packageName: String? = null) {
         _state.update {
             it.copy(
-                overlay = Overlay.Repo(owner, repo),
+                overlay = Overlay.Repo(owner, repo, packageName),
                 detail = null,
                 detailLoading = true,
                 detailError = null,
             )
         }
-        viewModelScope.launch { loadDetail(owner, repo) }
+        viewModelScope.launch { loadDetail(owner, repo, packageName) }
     }
 
     fun closeOverlay() {
@@ -741,12 +745,20 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 
+    /** 详情页对应的库记录：先认打开时那条（detail.tracked），同仓库多包时才不会拿错包名。 */
+    private fun detailTrackedApp(detail: RepoDetailState): TrackedApp? {
+        val apps = graph.library.apps.value
+        return detail.tracked?.let { tracked ->
+            apps.firstOrNull { it.packageName == tracked.packageName }
+        } ?: apps.firstOrNull {
+            it.owner.equals(detail.summary.owner, true) && it.repo.equals(detail.summary.name, true)
+        }
+    }
+
     fun installFromDetail(asset: ReleaseAsset, lock: Boolean) {
         val detail = _state.value.detail ?: return
         val release = detail.releases.firstOrNull { info -> info.assets.any { it.id == asset.id } } ?: return
-        val existing = graph.library.apps.value.firstOrNull {
-            it.owner.equals(detail.summary.owner, true) && it.repo.equals(detail.summary.name, true)
-        }
+        val existing = detailTrackedApp(detail)
         val key = existing?.packageName ?: "repo:${detail.summary.owner}/${detail.summary.name}"
         // 指纹里的位置回退要和解析时用的列表一致：都是「与本机兼容」的文件，而不是全部 apk。
         val compatible = release.assets.filter { AssetPicker.isCompatible(it.name, graph.deviceAbis) }
@@ -796,9 +808,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
     fun lockFromDetail(asset: ReleaseAsset) {
         val detail = _state.value.detail ?: return
         val release = detail.releases.firstOrNull { info -> info.assets.any { it.id == asset.id } } ?: return
-        val existing = graph.library.apps.value.firstOrNull {
-            it.owner.equals(detail.summary.owner, true) && it.repo.equals(detail.summary.name, true)
-        }
+        val existing = detailTrackedApp(detail)
         if (existing == null) {
             postMessage("请先安装或加入应用库，再锁定文件")
             return
@@ -1415,20 +1425,33 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             try {
                 val candidate = graph.importer.validateRepo(owner, repo, graph.deviceAbis)
                 val now = System.currentTimeMillis()
+                val installed = graph.library.apps.value.firstOrNull { it.packageName == target }
                 graph.library.update(target) { current ->
-                    current.copy(
+                    val linked = current.copy(
                         owner = candidate.summary.owner,
                         repo = candidate.summary.name,
                         displayName = current.displayName.ifBlank { candidate.summary.name },
                         iconUrl = current.iconUrl ?: candidate.summary.avatarUrl,
                         pin = candidate.pin,
+                        pinState = PinState.MATCHED,
                         latestTag = candidate.tag,
                         latestAssetName = candidate.asset.name,
                         latestPublishedAt = candidate.publishedAt,
-                        updateAvailable = false,
-                        pinState = PinState.MATCHED,
+                        latestVersionName = VersionMath.displayVersion(null, candidate.tag, candidate.asset.name),
                         lastError = null,
                         lastCheckedAt = now,
+                    )
+                    linked.copy(
+                        updateAvailable = installed != null && UpdateResolver.isUpdate(
+                            app = linked,
+                            tag = candidate.tag,
+                            publishedAt = candidate.publishedAt,
+                            prerelease = VersionMath.isPrerelease(
+                                VersionMath.tagVersion(candidate.tag) ?: candidate.tag,
+                            ) || VersionMath.versionFromName(candidate.asset.name)
+                                ?.let(VersionMath::isPrerelease) == true,
+                            asset = candidate.asset,
+                        ),
                     )
                 }
                 _state.update {
@@ -1548,7 +1571,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
     private fun appFromMatch(row: AutoMatchItem, candidate: ImportCandidate): TrackedApp {
         val local = graph.inspector.installed(row.packageName)
         val now = System.currentTimeMillis()
-        return TrackedApp(
+        val base = TrackedApp(
             packageName = row.packageName,
             owner = candidate.summary.owner,
             repo = candidate.summary.name,
@@ -1557,15 +1580,27 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             installedVersionName = local?.versionName ?: row.versionName,
             installedVersionCode = local?.versionCode ?: row.versionCode,
             installedTag = local?.versionName ?: row.versionName,
-            installedPublishedAt = if (local != null) now else null,
+            installedPublishedAt = null,
             signatureSha256 = local?.signatureSha256 ?: row.signatureSha256,
             pin = candidate.pin,
+            pinState = if (candidate.pin != null) PinState.MATCHED else PinState.NONE,
             latestTag = candidate.tag,
             latestAssetName = candidate.asset.name,
             latestPublishedAt = candidate.publishedAt,
-            updateAvailable = false,
+            latestVersionName = VersionMath.displayVersion(null, candidate.tag, candidate.asset.name),
             lastCheckedAt = now,
         )
+        // 导入时就把「当前装的版本 vs 仓库最新版」算出来：直接写 false 会让刚导入的应用
+        // 在应用库 / 仓库详情里一直显示「已是最新 / 打开」，点不进下载更新。
+        val update = local != null && UpdateResolver.isUpdate(
+            app = base,
+            tag = candidate.tag,
+            publishedAt = candidate.publishedAt,
+            prerelease = VersionMath.isPrerelease(VersionMath.tagVersion(candidate.tag) ?: candidate.tag) ||
+                VersionMath.versionFromName(candidate.asset.name)?.let(VersionMath::isPrerelease) == true,
+            asset = candidate.asset,
+        )
+        return base.copy(updateAvailable = update)
     }
 
     private fun pendingEntry(row: AutoMatchItem): TrackedApp {
@@ -1579,7 +1614,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             installedVersionName = local?.versionName ?: row.versionName,
             installedVersionCode = local?.versionCode ?: row.versionCode,
             installedTag = local?.versionName ?: row.versionName,
-            installedPublishedAt = if (local != null) now else null,
+            installedPublishedAt = null,
             signatureSha256 = local?.signatureSha256 ?: row.signatureSha256,
             lastCheckedAt = now,
         )
@@ -1591,11 +1626,19 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             try {
                 val parsed = graph.importer.readImport(uri)
                 val added = graph.library.addMissing(parsed.apps)
+                if (parsed.mirrors.isNotEmpty()) {
+                    graph.settings.replaceMirrors(parsed.mirrors)
+                }
+                val details = if (parsed.mirrors.isNotEmpty()) {
+                    parsed.details + "已恢复 ${parsed.mirrors.size} 个下载镜像"
+                } else {
+                    parsed.details
+                }
                 val report = ImportReport(
                     imported = added,
                     skipped = parsed.apps.size - added,
                     failed = parsed.failed,
-                    details = parsed.details,
+                    details = details,
                 )
                 _state.update {
                     it.copy(importState = it.importState.copy(importing = false, report = report))
@@ -1613,7 +1656,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
     fun exportLibrary(uri: Uri) {
         viewModelScope.launch {
             val apps = graph.library.apps.value
-            val ok = graph.importer.writeExport(uri, apps)
+            val ok = graph.importer.writeExport(uri, apps, graph.settings.current.mirrors)
             postMessage(if (ok) "已导出 ${apps.size} 个应用" else "导出失败")
         }
     }
@@ -1626,14 +1669,23 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         _state.update { it.copy(message = null) }
     }
 
-    private suspend fun loadDetail(owner: String, repo: String) {
+    private suspend fun loadDetail(owner: String, repo: String, packageName: String? = null) {
+        fun stillOpen(): Boolean {
+            val overlay = _state.value.overlay as? Overlay.Repo ?: return false
+            return overlay.owner.equals(owner, true) && overlay.repo.equals(repo, true) &&
+                (packageName == null || overlay.packageName == packageName)
+        }
         try {
             val summary = graph.api.repository(owner, repo)
             val releases = graph.api.releases(owner, repo)
-            val tracked = graph.library.apps.value.firstOrNull {
-                it.owner.equals(owner, true) && it.repo.equals(repo, true)
-            }
-            if (_state.value.overlay != Overlay.Repo(owner, repo)) return
+            val apps = graph.library.apps.value
+            val rawTracked = (packageName?.let { pkg -> apps.firstOrNull { it.packageName == pkg } })
+                ?: apps.firstOrNull { it.owner.equals(owner, true) && it.repo.equals(repo, true) }
+            // 详情页已经拿到了完整 Release 列表，顺手按它重算一次跟踪记录：
+            // 导入的应用（清单恢复 / 导入本机应用）入库时没有做过更新判定，
+            // 不重算的话详情页顶部永远显示「打开 / 已是最新」，没法从这里下载新版本。
+            val tracked = rawTracked?.let { syncTrackedWithReleases(it, releases) }
+            if (!stillOpen()) return
             _state.update {
                 it.copy(
                     detail = RepoDetailState(summary = summary, releases = releases, tracked = tracked),
@@ -1644,12 +1696,104 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
-            if (_state.value.overlay != Overlay.Repo(owner, repo)) return
+            if (!stillOpen()) return
             _state.update { it.copy(detailLoading = false, detailError = userMessage(t)) }
         }
     }
 
+    /**
+     * 用已经取到的 Release 列表校正一条跟踪记录，并写回应用库。
+     *
+     * 与 [checkOne] 的区别：不重新请求网络、也不看本地缓存文件，只回答「当前版本要不要更新」。
+     * 导入时记录里只有基线（`updateAvailable=false`），打开详情页或从别处回来时靠这里把它修正。
+     * 返回校正后的记录（找不到该记录时返回原值）。
+     */
+    private suspend fun syncTrackedWithReleases(
+        app: TrackedApp,
+        releases: List<ReleaseInfo>,
+    ): TrackedApp {
+        val app = app.withoutImportedBaselineTime()
+        val local = graph.inspector.installed(app.packageName)
+        val base = if (local == null) {
+            app.copy(
+                installedVersionName = null,
+                installedVersionCode = 0L,
+                installedTag = null,
+                installedPublishedAt = null,
+                installedDigest = null,
+            )
+        } else {
+            app.reconcileInstalled(local)
+        }
+        val includePre = base.includePrerelease || graph.settings.current.includePrerelease
+        val now = System.currentTimeMillis()
+        val resolution = UpdateResolver.resolve(base, releases, graph.deviceAbis, includePre)
+        fun applyTo(target: TrackedApp): TrackedApp = when (resolution) {
+            is UpdateResolution.Target -> target.copy(
+                latestTag = resolution.tag,
+                latestAssetName = resolution.asset.name,
+                latestPublishedAt = resolution.publishedAt,
+                latestVersionName = VersionMath.displayVersion(
+                    null,
+                    resolution.tag,
+                    resolution.asset.name,
+                ),
+                updateAvailable = local != null && resolution.isUpdate,
+                pinState = resolution.pinState,
+                lastError = null,
+                lastCheckedAt = now,
+                installedVersionName = base.installedVersionName,
+                installedVersionCode = base.installedVersionCode,
+                installedTag = base.installedTag,
+                installedPublishedAt = base.installedPublishedAt,
+                installedDigest = base.installedDigest,
+                signatureSha256 = base.signatureSha256,
+            )
+
+            is UpdateResolution.PinMissing -> target.copy(
+                pinState = PinState.MISSING,
+                updateAvailable = false,
+                lastError = "锁定的文件 ${resolution.expectedName} 不存在",
+                lastCheckedAt = now,
+            )
+
+            UpdateResolution.NoRelease -> target.copy(
+                updateAvailable = false,
+                lastError = "仓库没有可用的 Release",
+                lastCheckedAt = now,
+            )
+
+            UpdateResolution.NoCompatibleAsset -> target.copy(
+                updateAvailable = false,
+                lastError = "没有与设备 ABI 兼容的 APK",
+                lastCheckedAt = now,
+            )
+        }
+        var saved = applyTo(base)
+        graph.library.update(app.packageName) { current ->
+            saved = applyTo(current)
+            saved
+        }
+        return saved
+    }
+
+    /**
+     * 旧版本（v1.0.37 及以前）导入本机应用时，会把「导入那一刻」写成 installedPublishedAt。
+     * 这个时间比 GitHub 上的 Release 还新，版本号解析不出来的应用会因此永远判成「已是最新」。
+     * 识别方式是它与 lastCheckedAt 完全相等且没有已装文件摘要（导入基线的特征），读到就当没有。
+     */
+    private fun TrackedApp.withoutImportedBaselineTime(): TrackedApp =
+        if (installedPublishedAt != null &&
+            installedDigest == null &&
+            installedPublishedAt == lastCheckedAt
+        ) {
+            copy(installedPublishedAt = null)
+        } else {
+            this
+        }
+
     private suspend fun checkOne(app: TrackedApp, recordFailure: Boolean = true) {
+        val app = app.withoutImportedBaselineTime()
         val local = graph.inspector.installed(app.packageName)
         val base = if (local == null) {
             app.copy(

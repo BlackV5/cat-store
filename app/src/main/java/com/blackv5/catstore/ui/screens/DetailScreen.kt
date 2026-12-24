@@ -170,7 +170,13 @@ fun DetailScreen(
                     onRemove = { detail.tracked?.let { viewModel.removeApp(it.packageName) } },
                     onCheck = { detail.tracked?.let(viewModel::checkAppUpdate) },
                     onInstallLocal = { detail.tracked?.let(viewModel::installLocal) },
-                    openUrl = { viewModel.openRepo(detail.summary.owner, detail.summary.name) },
+                    openUrl = {
+                        viewModel.openRepo(
+                            detail.summary.owner,
+                            detail.summary.name,
+                            detail.tracked?.packageName,
+                        )
+                    },
                 )
             }
 

@@ -28,6 +28,7 @@ import com.blackv5.catstore.ui.theme.catBlockColor
 import com.blackv5.catstore.ui.theme.catFloatingBarColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +60,7 @@ fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
     val libraryCount = keyword.count { it.packageName in libraryPackages }
 
     Dialog(onDismissRequest = viewModel::closeAppPicker) {
+        CompositionLocalProvider(LocalCatBackdrop provides null) {
         Surface(
             shape = CatShape.alert,
             color = catFloatingBarColor(),
@@ -228,6 +230,7 @@ fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                     )
                 }
             }
+        }
         }
     }
 }

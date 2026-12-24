@@ -9,6 +9,7 @@ import com.blackv5.catstore.domain.AssetIdentity
 import com.blackv5.catstore.domain.PinState
 import com.blackv5.catstore.domain.AssetPicker
 import com.blackv5.catstore.domain.ImportCandidate
+import com.blackv5.catstore.domain.MirrorSetting
 import com.blackv5.catstore.domain.RepoSummary
 import com.blackv5.catstore.domain.TrackedApp
 import com.blackv5.catstore.domain.VariantIdentity
@@ -30,12 +31,15 @@ data class LibraryExport(
     val schema: Int = 1,
     val exportedAt: Long = 0L,
     val apps: List<TrackedApp> = emptyList(),
+    /** 下载镜像列表（顺序、启用状态、自定义镜像）随清单一同导出/恢复；旧清单没有该字段时为空。 */
+    val mirrors: List<MirrorSetting> = emptyList(),
 )
 
 data class ParsedImport(
     val apps: List<TrackedApp>,
     val failed: Int,
     val details: List<String>,
+    val mirrors: List<MirrorSetting> = emptyList(),
 )
 
 object RepoRef {
@@ -69,16 +73,25 @@ class ImportService(
     private val packagePattern = Regex("""^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$""")
     private val assetPattern = Regex("""^[^/\\]{1,255}$""")
 
-    fun exportJson(apps: List<TrackedApp>): String =
+    fun exportJson(apps: List<TrackedApp>, mirrors: List<MirrorSetting> = emptyList()): String =
         json.encodeToString(
             LibraryExport.serializer(),
-            LibraryExport(schema = 1, exportedAt = System.currentTimeMillis(), apps = apps),
+            LibraryExport(
+                schema = 1,
+                exportedAt = System.currentTimeMillis(),
+                apps = apps,
+                mirrors = mirrors,
+            ),
         )
 
-    suspend fun writeExport(uri: Uri, apps: List<TrackedApp>): Boolean = withContext(Dispatchers.IO) {
+    suspend fun writeExport(
+        uri: Uri,
+        apps: List<TrackedApp>,
+        mirrors: List<MirrorSetting> = emptyList(),
+    ): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             context.contentResolver.openOutputStream(uri)?.use { output ->
-                output.write(exportJson(apps).toByteArray(Charsets.UTF_8))
+                output.write(exportJson(apps, mirrors).toByteArray(Charsets.UTF_8))
                 output.flush()
             } ?: return@withContext false
             true
@@ -88,15 +101,18 @@ class ImportService(
     suspend fun readImport(uri: Uri): ParsedImport = withContext(Dispatchers.IO) {
         val bytes = readLimited(uri, MAX_IMPORT_BYTES) ?: throw ImportException("无法读取所选文件")
         val text = String(bytes, Charsets.UTF_8).removePrefix("\uFEFF")
-        val decoded: List<TrackedApp> = try {
-            json.decodeFromString<LibraryExport>(text).apps
+        val exported: LibraryExport = try {
+            json.decodeFromString<LibraryExport>(text)
         } catch (e: Exception) {
-            try {
+            val legacy = try {
                 json.decodeFromString<List<TrackedApp>>(text)
             } catch (e2: Exception) {
                 throw ImportException("文件不是有效的 Cat Store 清单")
             }
+            LibraryExport(apps = legacy)
         }
+        val decoded = exported.apps
+        val mirrors = sanitizeMirrors(exported.mirrors)
 
         val details = mutableListOf<String>()
         var failed = 0
@@ -136,7 +152,7 @@ class ImportService(
             accepted[merged.packageName] = merged
         }
 
-        ParsedImport(accepted.values.toList(), failed, details)
+        ParsedImport(accepted.values.toList(), failed, details, mirrors)
     }
 
     suspend fun stageApk(uri: Uri): ApkInfo = withContext(Dispatchers.IO) {
@@ -339,6 +355,25 @@ class ImportService(
     }
 
     fun installed(packageName: String): com.blackv5.catstore.domain.InstalledAppInfo? = inspector.installed(packageName)
+
+    /** 校验清单里的镜像：模板必须是库认识的形式，id 不能为空且去重，保持清单里的顺序。 */
+    private fun sanitizeMirrors(raw: List<MirrorSetting>): List<MirrorSetting> {
+        val seen = mutableSetOf<String>()
+        return raw.mapNotNull { mirror ->
+            val id = mirror.id.trim()
+            val name = mirror.name.trim()
+            val template = mirror.template.trim()
+            if (id.isEmpty() || name.isEmpty() || id in seen) return@mapNotNull null
+            val error = if (mirror.apiEnabled) {
+                MirrorResolver.validateApiTemplate(template)
+            } else {
+                MirrorResolver.validateTemplate(template)
+            }
+            if (error != null) return@mapNotNull null
+            seen += id
+            mirror.copy(id = id, name = name, template = template)
+        }
+    }
 
     private fun sanitize(raw: TrackedApp): TrackedApp? {
         if (!packagePattern.matches(raw.packageName)) return null

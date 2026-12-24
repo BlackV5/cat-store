@@ -47,13 +47,24 @@ jobs:
           [ -d "$SDK/platforms/android-37.0" ] || NEED+=("platforms;android-37.0")
           [ -d "$SDK/build-tools/36.0.0" ] || NEED+=("build-tools;36.0.0")
 
-          if [ "${#NEED[@]}" -gt 0 ]; then
-            SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
-            if [ ! -x "$SDKMGR" ]; then
-              SDKMGR="$(find "$SDK" -type f -name sdkmanager -print -quit)"
+          SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMGR" ]; then
+            SDKMGR="$(find "$SDK" -type f -name sdkmanager -print -quit)"
+          fi
+          yes | "$SDKMGR" --sdk_root="$SDK" --licenses > /dev/null 2>&1 || true
+
+          # compileSdkMinor = 2 需要 android-37.2（Minor SDK 平台）；sdkmanager 装不上时直接下官方 zip。
+          if [ ! -d "$SDK/platforms/android-37.2" ]; then
+            if ! "$SDKMGR" --sdk_root="$SDK" "platforms;android-37.2"; then
+              echo "sdkmanager 安装 android-37.2 失败，改为直接下载 platform-37.2_r02.zip"
+              curl -fsSL "https://dl.google.com/android/repository/platform-37.2_r02.zip" -o /tmp/platform-37.2.zip
+              rm -rf "$SDK/platforms/android-37.2"
+              unzip -q /tmp/platform-37.2.zip -d "$SDK/platforms/"
             fi
+          fi
+
+          if [ "${#NEED[@]}" -gt 0 ]; then
             echo "安装：${NEED[*]}"
-            yes | "$SDKMGR" --sdk_root="$SDK" --licenses > /dev/null 2>&1 || true
             "$SDKMGR" --sdk_root="$SDK" "${NEED[@]}"
           else
             echo "runner 已预装 android-37.0 与 build-tools 36.0.0，跳过下载"

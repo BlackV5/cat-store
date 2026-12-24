@@ -24,6 +24,7 @@ import com.blackv5.catstore.ui.theme.catBlockColor
 import com.blackv5.catstore.ui.theme.catFloatingBarColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,6 +44,7 @@ fun AssetPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
     val picker = state.assetPicker ?: return
 
     Dialog(onDismissRequest = viewModel::closeAssetPicker) {
+        CompositionLocalProvider(LocalCatBackdrop provides null) {
         Surface(
             shape = CatShape.alert,
             color = catFloatingBarColor(),
@@ -183,6 +185,7 @@ fun AssetPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                     CatTextButton(text = "取消", onClick = viewModel::closeAssetPicker)
                 }
             }
+        }
         }
     }
 }

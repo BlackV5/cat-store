@@ -115,6 +115,11 @@ class SettingsStore(
 
     suspend fun setColorStyle(style: CatColorStyle) = update { it.copy(colorStyle = style) }
 
+    /** 清单导入时整体恢复下载镜像（顺序与启用状态都按清单来）。 */
+    suspend fun replaceMirrors(mirrors: List<MirrorSetting>) = update { current ->
+        if (mirrors.isEmpty()) current else current.copy(mirrors = mirrors)
+    }
+
     suspend fun setMirrorEnabled(id: String, enabled: Boolean) = update { current ->
         current.copy(mirrors = current.mirrors.map { if (it.id == id) it.copy(enabled = enabled) else it })
     }

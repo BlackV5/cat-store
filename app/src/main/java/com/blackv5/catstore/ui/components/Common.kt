@@ -51,6 +51,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
@@ -73,6 +74,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.blackv5.catstore.R
+import com.blackv5.catstore.ui.liquid.LiquidButton
+import com.blackv5.catstore.ui.liquid.LiquidToggle
 import com.blackv5.catstore.ui.theme.CatShape
 import com.blackv5.catstore.ui.theme.catBlockColor
 import com.blackv5.catstore.ui.theme.catCardColor
@@ -291,8 +294,18 @@ fun CatSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    // prism_ui Switch：52×32 跑道，开 = 主色轨道 + onPrimary 拇指，关 = surfaceContainerHighest
-    // 轨道 + outline 拇指（实心，不描边）。
+    // 液态玻璃开启时用 AndroidLiquidGlass 的 LiquidToggle（拖动 + 镜片折射 + 弹性回弹）。
+    val backdrop = LocalCatBackdrop.current
+    if (enabled && onCheckedChange != null && backdrop != null && LocalLiquidGlass.current) {
+        LiquidToggle(
+            selected = { checked },
+            onSelect = { onCheckedChange(it) },
+            backdrop = backdrop,
+            modifier = modifier,
+        )
+        return
+    }
+    // 关闭液态玻璃退回 Material 开关（禁用态也走这里，LiquidToggle 没有禁用样式）。
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
@@ -497,6 +510,8 @@ fun CatConfirmDialog(
     onDismiss: () -> Unit,
     destructive: Boolean = true,
 ) {
+    // 弹窗是独立 Window，采样主窗口内容层会错位/读空，弹窗内关闭玻璃采样走实色按钮。
+    CompositionLocalProvider(LocalCatBackdrop provides null) {
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = CatShape.alert,
@@ -534,6 +549,7 @@ fun CatConfirmDialog(
             )
         },
     )
+    }
 }
 
 private fun avatarColors(name: String): List<Color> {
@@ -701,6 +717,24 @@ fun CatPrimaryButton(
     loading: Boolean = false,
     compact: Boolean = false,
 ) {
+    val backdrop = LocalCatBackdrop.current
+    if (enabled && !loading && backdrop != null && LocalLiquidGlass.current) {
+        LiquidButton(
+            onClick = onClick,
+            backdrop = backdrop,
+            modifier = modifier,
+            tint = MaterialTheme.colorScheme.primary,
+            height = if (compact) CatButtonHeightCompact else CatButtonHeight,
+            horizontalPadding = if (compact) 14.dp else 20.dp,
+        ) {
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onPrimary) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CatButtonLabel(text = text, icon = icon, loading = false)
+                }
+            }
+        }
+        return
+    }
     Button(
         onClick = onClick,
         modifier = modifier.height(if (compact) CatButtonHeightCompact else CatButtonHeight),
@@ -730,6 +764,31 @@ fun CatSecondaryButton(
     dropdown: Boolean = false,
 ) {
     val dark = MaterialTheme.colorScheme.isCatDark
+    val backdrop = LocalCatBackdrop.current
+    if (enabled && backdrop != null && LocalLiquidGlass.current) {
+        LiquidButton(
+            onClick = onClick,
+            backdrop = backdrop,
+            modifier = modifier,
+            surfaceColor = catBlockColor(),
+            height = if (compact) CatButtonHeightCompact else CatButtonHeight,
+            horizontalPadding = if (compact) 14.dp else 18.dp,
+        ) {
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CatButtonLabel(
+                        text = text,
+                        icon = icon,
+                        loading = false,
+                        dropdown = dropdown,
+                        dropdownTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        iconTint = if (dark) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        return
+    }
     Button(
         onClick = onClick,
         modifier = modifier.height(if (compact) CatButtonHeightCompact else CatButtonHeight),

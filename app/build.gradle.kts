@@ -30,6 +30,7 @@ val appVersionName = versionProps.getProperty("versionName")?.trim().orEmpty().i
 android {
     namespace = "com.blackv5.catstore"
     compileSdk = 37
+    compileSdkMinor = 2
     buildToolsVersion = "36.0.0"
 
     defaultConfig {
@@ -116,9 +117,11 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
 
-    // 液态玻璃：Backdrop（Kyant0/AndroidLiquidGlass）把背景层录制后用 AGSL 做模糊 + 折射镜片 + 高光描边。
-    // 1.0.6 用 Kotlin 2.3.10 编译（与本工程 2.3.21 兼容），要求 Compose 1.10.3 以上，本工程 BOM 已到 1.11.0。
-    implementation("io.github.kyant0:backdrop:1.0.6")
+    // 液态玻璃：完全照搬 Kyant0/AndroidLiquidGlass（Backdrop 2.0.2 + shapes）。
+    // 底栏、按钮、开关、滑块、弹窗的玻璃效果与弹性交互都来自该项目的组件实现。
+    implementation("io.github.kyant0:backdrop:2.0.2")
+    implementation("io.github.kyant0:shapes:1.2.1")
+    implementation("androidx.compose.material:material-ripple")
     // 主题色生成：按种子色生成 Material 3 色阶（与 FlClash / Prism UI 同一套算法）。
     implementation("com.materialkolor:material-color-utilities-android:4.1.1")
 

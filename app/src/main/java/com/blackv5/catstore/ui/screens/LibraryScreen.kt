@@ -234,7 +234,7 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         LibraryCard(
                             app = app,
                             download = state.downloads[app.packageName],
-                            onClick = { viewModel.openRepo(app.owner, app.repo) },
+                            onClick = { viewModel.openRepo(app.owner, app.repo, app.packageName) },
                             onRemove = { pendingDelete = app },
                             checking = state.checkingPackage == app.packageName,
                             onCheck = { viewModel.checkAppUpdate(app) },
@@ -263,7 +263,7 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         LibraryCard(
                             app = app,
                             download = state.downloads[app.packageName],
-                            onClick = { viewModel.openRepo(app.owner, app.repo) },
+                            onClick = { viewModel.openRepo(app.owner, app.repo, app.packageName) },
                             onRemove = { pendingDelete = app },
                             checking = state.checkingPackage == app.packageName,
                             onCheck = { viewModel.checkAppUpdate(app) },

@@ -21,7 +21,16 @@ enum class MainTab {
 }
 
 sealed interface Overlay {
-    data class Repo(val owner: String, val repo: String) : Overlay
+    /**
+     * 仓库详情。[packageName] 是打开详情的那条库记录（从应用库卡片进来时带上）：
+     * 同一个仓库可能对应多条记录（手机版 / TV 版等），只按 owner/repo 找会拿错跟踪记录，
+     * 下载时校验包名直接失败。
+     */
+    data class Repo(
+        val owner: String,
+        val repo: String,
+        val packageName: String? = null,
+    ) : Overlay
     data object Import : Overlay
     data object About : Overlay
     data object Diagnostics : Overlay
