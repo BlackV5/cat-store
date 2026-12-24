@@ -76,7 +76,7 @@ fun AppPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                         )
                         Text(
                             text = if (libraryCount > 0) {
-                                "已选 ${importState.pickerDraft.size} 个 · 另有 $libraryCount 个已入库（已勾选）"
+                                "已选 ${importState.pickerDraft.size} 个 · 另有 $libraryCount 个已入库"
                             } else {
                                 "已选 ${importState.pickerDraft.size} 个 · 共 ${importState.installedApps.size} 个"
                             },

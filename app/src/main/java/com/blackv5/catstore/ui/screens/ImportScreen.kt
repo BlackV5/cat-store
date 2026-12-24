@@ -93,7 +93,6 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
         header = {
             CatOverlayHeader(
                 title = "导入应用",
-                subtitle = "选好应用后自动匹配并入库",
                 onBack = viewModel::closeOverlay,
             )
         },
@@ -153,7 +152,7 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
             if (undecided > 0) {
                 item {
                     CatBanner(
-                        text = "$undecided 个应用匹配到多个同名仓库，选择后才会入库",
+                        text = "$undecided 个应用有同名仓库候选，请选择",
                         tone = CatBannerTone.Warning,
                     )
                 }
@@ -173,23 +172,17 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
             if (pickCount > 0) {
                 item {
                     CatCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                                                 Row(
+                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 Text(
                                     text = "确认导入 $pickCount 个",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f),
                                 )
-                                Text(
-                                    text = "已入库的条目默认跳过",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            CatPrimaryButton(
+                                CatPrimaryButton(
                                 text = "导入",
                                 onClick = viewModel::confirmImport,
                                 enabled = pickCount > 0,
@@ -251,12 +244,6 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    Text(
-                        text = "导入或导出 .catpack（JSON），按包名合并，重复条目自动跳过。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
                     Row(
                         modifier = Modifier.padding(top = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -280,7 +267,7 @@ fun ImportScreen(state: StoreUiState, viewModel: StoreViewModel) {
     if (deleteTarget != null) {
         CatConfirmDialog(
             title = "从应用库中移除？",
-            message = "将移除「${deleteTarget.displayName}」的跟踪记录。已安装的应用不会被卸载。",
+            message = "移除「${deleteTarget.displayName}」的跟踪记录，不卸载应用。",
             confirmText = "移除",
             onConfirm = {
                 viewModel.removeApp(deleteTarget.packageName)
@@ -313,17 +300,6 @@ private fun ImportStartCard(
                 text = if (chosen.isEmpty()) "从已安装应用开始" else "已选 ${chosen.size} 个应用",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = if (chosen.isEmpty()) {
-                    "勾选应用后自动按名称找到 GitHub 仓库，并把当前版本记成基线。" +
-                        "找不到仓库的先入库，之后随时可以补上。"
-                } else {
-                    "确认后会依次匹配仓库并直接入库，不需要再点一次确认。"
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp),
             )
 
             chosen.take(5).forEach { app ->
@@ -368,11 +344,6 @@ private fun ImportStartCard(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    Text(
-                        text = "关掉后先看匹配结果，再决定导入哪些",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
                 CatSwitch(checked = importState.autoImport, onCheckedChange = onToggleAuto)
             }
@@ -390,19 +361,9 @@ private fun ImportProgressCard(importState: ImportUiState, viewModel: StoreViewM
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (matching) "正在匹配 GitHub 仓库" else "正在入库",
+                        text = if (matching) "正在匹配仓库" else "正在入库",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = if (matching) {
-                            "按应用名检索，逐个确认可用的安装包"
-                        } else {
-                            "写入应用库，已入库的条目会自动跳过"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 2.dp),
                     )
                 }
                 Text(
@@ -419,12 +380,6 @@ private fun ImportProgressCard(importState: ImportUiState, viewModel: StoreViewM
             } else {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
             }
-            Text(
-                text = "这期间不用操作，做完会自动停在这里",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 10.dp),
-            )
             if (matching) {
                 CatTextButton(
                     text = "停止",
@@ -453,7 +408,7 @@ private fun ImportReportCard(report: ImportReport, onDone: () -> Unit, onContinu
             )
             if (report.details.isNotEmpty()) {
                 Text(
-                    text = "这些需要留意：",
+                    text = "详情",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp),
@@ -467,7 +422,7 @@ private fun ImportReportCard(report: ImportReport, onDone: () -> Unit, onContinu
                 }
                 if (report.details.size > 6) {
                     Text(
-                        text = "另有 ${report.details.size - 6} 条，可在故障日志里查看",
+                        text = "另有 ${report.details.size - 6} 条",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -664,25 +619,18 @@ private fun MatchRow(
 
             if (item.candidates.isEmpty()) {
                 Text(
-                    text = item.error ?: "没有找到同名仓库，先入库，稍后再补",
+                    text = item.error ?: "未匹配仓库，先入库",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 90.dp, top = 4.dp),
                 )
-            } else if (needsChoice) {
-                Text(
-                    text = "这些仓库名相同、来自不同账号，选错会跟到别人的版本上",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(start = 90.dp, top = 4.dp),
-                )
-            } else if (chosen != null) {
+            } else if (!needsChoice && chosen != null) {
                 // 同名冲突但星数优势明显时自动选了头部：这一步是判断，不是事实，
                 // 必须写出来，否则用户永远不知道系统替他做过选择。
                 val sameName = item.candidates.count { it.name.equals(chosen.name, ignoreCase = true) }
                 if (sameName > 1) {
                     Text(
-                        text = "同名仓库 $sameName 个，已按星数选头部 · 可点上面更换",
+                        text = "同名仓库 $sameName 个，已选星数最高",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 90.dp, top = 4.dp),

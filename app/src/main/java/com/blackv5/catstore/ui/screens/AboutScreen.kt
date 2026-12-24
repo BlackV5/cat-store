@@ -103,7 +103,7 @@ fun AboutScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         }
                     }
                     Text(
-                        text = "一个精简的 GitHub 应用商店：检索仓库、锁定 Release 文件、按镜像下载并校验签名安装，不做账号、评论或推荐流。",
+                        text = "一个精简的 GitHub 应用商店。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 12.dp),

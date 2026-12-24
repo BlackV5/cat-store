@@ -103,7 +103,6 @@ fun DetailScreen(
         header = {
             CatOverlayHeader(
                 title = "$owner/$repo",
-                subtitle = "仓库详情",
                 onBack = viewModel::closeOverlay,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
             )
@@ -511,7 +510,7 @@ private fun HeroCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "还没有加入应用库，安装后会跟踪它的更新。",
+                        text = "未加入应用库，安装后自动跟踪。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
@@ -525,7 +524,7 @@ private fun HeroCard(
     if (confirmRemove) {
         CatConfirmDialog(
             title = "从应用库中移除？",
-            message = "将移除「${tracked?.displayName ?: summary.name}」的跟踪记录，已安装的应用不会被卸载。",
+            message = "移除「${tracked?.displayName ?: summary.name}」的跟踪记录，不卸载应用。",
             confirmText = "移除",
             onConfirm = {
                 confirmRemove = false

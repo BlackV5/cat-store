@@ -3,6 +3,7 @@ package com.blackv5.catstore.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -85,40 +86,43 @@ fun CatGlassScreen(
     topPadding: Dp = 4.dp,
     bottomPadding: Dp = 128.dp,
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(10.dp),
+    listState: LazyListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() },
+    floatingAction: (@Composable BoxScope.() -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val navigationBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    // 横滑分页时页面会离开组合；用 saveable 的列表状态，滑回来还是原来的滚动位置。
-    val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     val pageColor = MaterialTheme.colorScheme.background
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(pageColor)
             // 软键盘弹出时把内容顶到键盘上方（搜索页 / 页内搜索都能滚到结果）。
             .imePadding(),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(pageColor)
-                .statusBarsPadding(),
-        ) {
-            header()
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(pageColor)
+                    .statusBarsPadding(),
+            ) {
+                header()
+            }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = horizontalPadding,
+                    end = horizontalPadding,
+                    top = topPadding,
+                    bottom = bottomPadding + navigationBarHeight,
+                ),
+                verticalArrangement = verticalArrangement,
+                content = content,
+            )
         }
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = horizontalPadding,
-                end = horizontalPadding,
-                top = topPadding,
-                bottom = bottomPadding + navigationBarHeight,
-            ),
-            verticalArrangement = verticalArrangement,
-            content = content,
-        )
+        floatingAction?.invoke(this)
     }
 }
 

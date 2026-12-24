@@ -4,28 +4,39 @@ import com.blackv5.catstore.ui.theme.CatShape
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Restore
@@ -42,13 +53,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -72,6 +86,7 @@ import com.blackv5.catstore.ui.components.CatMenuDivider
 import com.blackv5.catstore.ui.components.CatMenuItem
 import com.blackv5.catstore.ui.components.CatGlassScreen
 import com.blackv5.catstore.ui.components.CatPrimaryButton
+import com.blackv5.catstore.ui.components.CatPrimaryIconButton
 import com.blackv5.catstore.ui.components.CatSecondaryButton
 import com.blackv5.catstore.ui.components.CatSecondaryIconButton
 import com.blackv5.catstore.ui.components.CatTextButton
@@ -84,6 +99,7 @@ import com.blackv5.catstore.ui.components.SectionTitle
 import com.blackv5.catstore.ui.theme.catBlockColor
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.launch
 
 /**
  * 主页面（应用库）：毛玻璃顶栏 + 概览卡 + 按状态分区。
@@ -98,6 +114,21 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
     val pending = state.pendingLinks
     var pendingDelete by remember { mutableStateOf<TrackedApp?>(null) }
     var libraryMenu by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val navigationBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // 向下滑出首屏后出现回到顶部按钮，同时点顶栏也能回去。
+    val showBackToTop by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+        }
+    }
+    val scrollToTop: () -> Unit = { scope.launch { listState.animateScrollToItem(0) } }
+    val backToTopBottom = if (state.settings.floatingBottomBar) {
+        64.dp + maxOf(21.dp, navigationBarHeight) + 12.dp
+    } else {
+        60.dp + navigationBarHeight + 12.dp
+    }
 
     val createManifest = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -117,7 +148,12 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
             // 避免一排按钮堆在卡片里把层级压平。
             CatTopBar(
                 title = "Cat Store",
-                subtitle = "从 GitHub 安装并跟踪你的 Android 应用",
+                modifier = Modifier.clickable(
+                    enabled = showBackToTop,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = scrollToTop,
+                ),
             ) {
                 Box {
                     CatSecondaryIconButton(
@@ -171,6 +207,24 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
             }
         },
         bottomPadding = 150.dp,
+        listState = listState,
+        floatingAction = {
+            AnimatedVisibility(
+                visible = showBackToTop,
+                enter = fadeIn() + scaleIn(),
+                exit = fadeOut() + scaleOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 20.dp, bottom = backToTopBottom),
+            ) {
+                CatPrimaryIconButton(
+                    icon = Icons.Outlined.KeyboardArrowUp,
+                    contentDescription = "回到顶部",
+                    onClick = scrollToTop,
+                    modifier = Modifier.shadow(6.dp, CircleShape),
+                )
+            }
+        },
     ) {
         when {
             state.libraryLoading -> item {
@@ -186,7 +240,7 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                 EmptyState(
                     icon = Icons.Outlined.FileDownload,
                     title = "应用库还是空的",
-                    body = "导入本机已安装的应用，或从「发现」里搜索仓库后安装。",
+                    body = "导入本机应用，或去发现页搜索。",
                     action = {
                         // 三个入口宽度一致，不要因为文案长短变成三级台阶。
                         Column(
@@ -236,7 +290,7 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                             download = state.downloads[app.packageName],
                             onClick = { viewModel.openRepo(app.owner, app.repo, app.packageName) },
                             onRemove = { pendingDelete = app },
-                            checking = state.checkingPackage == app.packageName,
+                            checking = app.packageName in state.checkingPackages,
                             onCheck = { viewModel.checkAppUpdate(app) },
                             onInstallLocal = { viewModel.installLocal(app) },
                             onUpdate = { viewModel.updateApp(app) },
@@ -265,7 +319,7 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                             download = state.downloads[app.packageName],
                             onClick = { viewModel.openRepo(app.owner, app.repo, app.packageName) },
                             onRemove = { pendingDelete = app },
-                            checking = state.checkingPackage == app.packageName,
+                            checking = app.packageName in state.checkingPackages,
                             onCheck = { viewModel.checkAppUpdate(app) },
                             onInstallLocal = { viewModel.installLocal(app) },
                             onUpdate = { viewModel.updateApp(app) },
@@ -318,14 +372,6 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                     }
                 }
 
-                item {
-                    Text(
-                        text = "点版本号旁的 ⟳ 只检查这一个应用；长按卡片可本地安装或移除记录（不会卸载应用）。",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 10.dp, start = 2.dp),
-                    )
-                }
             }
         }
     }
@@ -334,7 +380,7 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
     if (target != null) {
         CatConfirmDialog(
             title = "从应用库中移除？",
-            message = "将移除「${target.displayName}」的跟踪记录。已安装的应用不会被卸载，重新导入即可恢复。",
+            message = "移除「${target.displayName}」的跟踪记录，不卸载应用。",
             confirmText = "移除",
             onConfirm = {
                 viewModel.removeApp(target.packageName)

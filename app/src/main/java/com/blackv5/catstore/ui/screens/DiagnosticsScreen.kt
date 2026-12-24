@@ -106,7 +106,6 @@ fun DiagnosticsScreen(viewModel: StoreViewModel) {
         header = {
             CatOverlayHeader(
                 title = "故障诊断",
-                subtitle = "更新判定、下载与安装的过程记录",
                 onBack = viewModel::closeOverlay,
             )
         },
@@ -124,9 +123,9 @@ fun DiagnosticsScreen(viewModel: StoreViewModel) {
                             )
                             Text(
                                 text = if (problemCount > 0) {
-                                    "其中 $problemCount 条警告或错误 · 反馈问题时先导出这段日志"
+                                    "$problemCount 条警告或错误"
                                 } else {
-                                    "暂无异常 · 日志只保存在本机，不会上传"
+                                    "暂无异常"
                                 },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -207,21 +206,12 @@ fun DiagnosticsScreen(viewModel: StoreViewModel) {
             )
         }
 
-        item {
-            Text(
-                text = "日志按会话累积并自动滚动，最多保留最近 600 条；" +
-                    "导出的内容包含设备信息与完整堆栈，便于定位。",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
-            )
-        }
     }
 
     if (confirmClear) {
         CatConfirmDialog(
             title = "清空日志？",
-            message = "会删除本次记录的 ${entries.size} 条日志。已导出或复制的内容不受影响。",
+            message = "删除本次记录的 ${entries.size} 条日志，已导出的不受影响。",
             confirmText = "清空",
             onConfirm = {
                 Diagnostics.clear()

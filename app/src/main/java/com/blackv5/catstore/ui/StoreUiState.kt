@@ -144,8 +144,8 @@ data class StoreUiState(
     val library: List<TrackedApp> = emptyList(),
     val checking: Boolean = false,
     val checkProgress: String = "",
-    /** 正在单独检查的那个应用（卡片上的 ⟳ 要转起来）；整库检查时为 null。 */
-    val checkingPackage: String? = null,
+    /** 正在单独检查的应用集合（卡片上的 ⟳ 要转起来）；整库检查时不包含在里。 */
+    val checkingPackages: Set<String> = emptySet(),
     val downloads: Map<String, DownloadView> = emptyMap(),
     val query: String = "",
     /** 最近一次真正发给 GitHub 的检索式（空输入搜索时为默认推荐查询），用于高亮对应的快捷主题 chip。 */

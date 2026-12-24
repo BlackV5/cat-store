@@ -100,7 +100,6 @@ fun ThemeScreen(state: StoreUiState, viewModel: StoreViewModel) {
         header = {
             CatOverlayHeader(
                 title = "主题",
-                subtitle = "配色、深浅与材质",
                 onBack = viewModel::closeOverlay,
             )
         },
@@ -233,7 +232,6 @@ fun ThemeScreen(state: StoreUiState, viewModel: StoreViewModel) {
             CatGroup {
                 CatListRow(
                     title = "色彩风格",
-                    summary = colorStyleSummary(settings.colorStyle),
                     onClick = { colorStyleMenu = true },
                     trailing = {
                         // 用 Material 3 的 ExposedDropdownMenuBox 做锚定与定位（库负责贴锚点弹出、
@@ -294,7 +292,7 @@ fun ThemeScreen(state: StoreUiState, viewModel: StoreViewModel) {
             }
         }
 
-        item { CatSectionHeader("导航栏与材质") }
+        item { CatSectionHeader(if (settings.floatingBottomBar) "导航栏与材质" else "导航栏") }
         item {
             val seed = rememberThemeSeed(settings.primaryColor)
             val previewDark = MaterialTheme.colorScheme.let { it.background.luminance() < 0.4f }
@@ -318,37 +316,34 @@ fun ThemeScreen(state: StoreUiState, viewModel: StoreViewModel) {
                 }
             }
         }
-        item {
-            val seed = rememberThemeSeed(settings.primaryColor)
-            val previewDark = MaterialTheme.colorScheme.let { it.background.luminance() < 0.4f }
-            val labels = linkedMapOf(
-                LiquidGlassMode.NONE to "关闭",
-                LiquidGlassMode.STANDARD to "标准",
-                LiquidGlassMode.ULTRA to "极致",
-            )
-            CatGroup {
-                labels.entries.forEachIndexed { index, (mode, label) ->
-                    if (index > 0) CatDivider()
-                    CatChoiceRow(
-                        label = label,
-                        selected = settings.liquidGlassMode == mode,
-                        onClick = { viewModel.setLiquidGlassMode(mode) },
-                        summary = when (mode) {
-                            LiquidGlassMode.NONE -> "底栏退化为实色胶囊"
-                            LiquidGlassMode.STANDARD -> "真实模糊 + 高光描边"
-                            LiquidGlassMode.ULTRA -> "更厚的模糊与更亮的高光"
-                            else -> null
-                        },
-                        leading = {
-                            CatMiniScreen(
-                                seed = seed,
-                                dark = previewDark,
-                                style = settings.colorStyle,
-                                floatingBar = true,
-                                liquidGlass = mode != LiquidGlassMode.NONE,
-                            )
-                        },
-                    )
+        // 贴底栏是普通实色条，没有液态玻璃材质，不展示材质选项。
+        if (settings.floatingBottomBar) {
+            item {
+                val seed = rememberThemeSeed(settings.primaryColor)
+                val previewDark = MaterialTheme.colorScheme.let { it.background.luminance() < 0.4f }
+                val labels = linkedMapOf(
+                    LiquidGlassMode.NONE to "关闭",
+                    LiquidGlassMode.STANDARD to "标准",
+                    LiquidGlassMode.ULTRA to "极致",
+                )
+                CatGroup {
+                    labels.entries.forEachIndexed { index, (mode, label) ->
+                        if (index > 0) CatDivider()
+                        CatChoiceRow(
+                            label = label,
+                            selected = settings.liquidGlassMode == mode,
+                            onClick = { viewModel.setLiquidGlassMode(mode) },
+                            leading = {
+                                CatMiniScreen(
+                                    seed = seed,
+                                    dark = previewDark,
+                                    style = settings.colorStyle,
+                                    floatingBar = true,
+                                    liquidGlass = mode != LiquidGlassMode.NONE,
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -367,7 +362,7 @@ fun ThemeScreen(state: StoreUiState, viewModel: StoreViewModel) {
     if (pendingColorDelete != null) {
         CatConfirmDialog(
             title = "删除自定义颜色？",
-            message = "只会从色板里移除 ${colorHex(pendingColorDelete)}；如果当前正在使用它，会回到默认蓝。",
+            message = "从色板移除 ${colorHex(pendingColorDelete)}；若正在使用会回到默认蓝。",
             confirmText = "删除",
             onConfirm = {
                 viewModel.removeCustomColor(pendingColorDelete)

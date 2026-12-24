@@ -317,17 +317,21 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             return
         }
         // 被单独忽略更新的应用不参与整库检查：既不会提示更新，也省下一次 Release 请求；
-        // 恢复提示时会单独检修那一个应用把版本信息补齐。
-        val apps = linked.filter { !it.ignoreUpdates }
+        // 恢复提示时会单独检修那一个应用把版本信息补齐。正在单独检查的应用也让开。
+        val apps = linked.filter {
+            !it.ignoreUpdates && it.packageName !in _state.value.checkingPackages
+        }
         if (apps.isEmpty()) {
-            if (!silent) postMessage("所有应用都已忽略更新，可在应用菜单中恢复提示")
+            if (!silent) postMessage("没有需要检查的应用")
             return
         }
         checkJob = viewModelScope.launch {
             _state.update { it.copy(checking = true, checkProgress = "0/${apps.size}") }
             apps.forEachIndexed { index, app ->
                 _state.update { it.copy(checkProgress = "${index + 1}/${apps.size}") }
-                checkOne(app, recordFailure = !silent)
+                if (app.packageName !in _state.value.checkingPackages) {
+                    checkOne(app, recordFailure = !silent)
+                }
                 delay(220)
             }
             _state.update { it.copy(checking = false, checkProgress = "") }
@@ -346,20 +350,18 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             postMessage("请先关联仓库，再检查更新")
             return
         }
-        if (checkJob?.isActive == true || _state.value.checkingPackage != null) {
-            postMessage("正在检查，请稍候")
-            return
-        }
+        // 每个应用各记各的：连续点多个应用的检查入口时全部并行跑，互不吞掉。
+        if (app.packageName in _state.value.checkingPackages) return
         if (app.ignoreUpdates) {
             postMessage("${app.displayName} 已忽略更新，可在菜单中恢复提示")
             return
         }
-        checkJob = viewModelScope.launch {
-            _state.update { it.copy(checkingPackage = app.packageName) }
+        _state.update { it.copy(checkingPackages = it.checkingPackages + app.packageName) }
+        viewModelScope.launch {
             try {
                 checkOne(app)
             } finally {
-                _state.update { it.copy(checkingPackage = null) }
+                _state.update { it.copy(checkingPackages = it.checkingPackages - app.packageName) }
             }
             val refreshed = graph.library.apps.value.firstOrNull { it.packageName == app.packageName }
             val text = when {

@@ -477,8 +477,8 @@ private fun CatBottomBar(
                 tabsCount = dockDestinations.size,
                 intensity = if (ultra) 0.8485f else 1f,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 274.dp),
+                    .widthIn(max = 274.dp)
+                    .fillMaxWidth(),
             ) {
                 val isLightTheme = !MaterialTheme.colorScheme.isCatDark
                 val contentColor = if (isLightTheme) Color.Black else Color.White
@@ -567,12 +567,12 @@ private fun RowScope.SolidDockTabs(
         LiquidBottomTab(onClick = { onSelect(destination.tab) }) {
             Box(
                 modifier = Modifier
-                    .size(24.dp)
+                    .size(28.dp)
                     .paint(painter, colorFilter = filter),
             )
             BasicText(
                 text = destination.label,
-                style = TextStyle(color = tint, fontSize = 10.sp, fontWeight = FontWeight.Medium),
+                style = TextStyle(color = tint, fontSize = 12.sp, fontWeight = FontWeight.Medium),
             )
         }
     }

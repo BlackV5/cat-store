@@ -81,7 +81,7 @@ fun LinkRepoDialog(state: StoreUiState, viewModel: StoreViewModel) {
                     leadingIcon = {
                         Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                     },
-                    supportingText = "粘贴 owner/repo 或 GitHub 链接，也可以输入名称检索",
+                    supportingText = null,
                     isError = error != null,
                 )
 

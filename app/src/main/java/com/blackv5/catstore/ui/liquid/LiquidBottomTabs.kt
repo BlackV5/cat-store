@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -98,13 +99,15 @@ fun LiquidBottomTabs(
 
         val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
         val animationScope = rememberCoroutineScope()
-        var currentIndex by remember(selectedTabIndex) {
-            mutableIntStateOf(selectedTabIndex())
-        }
+        // 用 rememberUpdatedState 读外部选中项：直接以 lambda 作为 remember / LaunchedEffect
+        // 的 key 会在每次重组时重建状态，导致镜片停在旧位置、不再跟随页面切换。
+        val latestSelectedIndex by rememberUpdatedState(selectedTabIndex())
+        val latestOnTabSelected by rememberUpdatedState(onTabSelected)
+        var currentIndex by remember { mutableIntStateOf(latestSelectedIndex) }
         val dampedDragAnimation = remember(animationScope) {
             DampedDragAnimation(
                 animationScope = animationScope,
-                initialValue = selectedTabIndex().toFloat(),
+                initialValue = latestSelectedIndex.toFloat(),
                 valueRange = 0f..(tabsCount - 1).toFloat(),
                 visibilityThreshold = 0.001f,
                 initialScale = 1f,
@@ -132,10 +135,10 @@ fun LiquidBottomTabs(
                 }
             )
         }
-        LaunchedEffect(selectedTabIndex) {
-            snapshotFlow { selectedTabIndex() }
+        LaunchedEffect(Unit) {
+            snapshotFlow { latestSelectedIndex }
                 .collectLatest { index ->
-                    currentIndex = index
+                    if (currentIndex != index) currentIndex = index
                 }
         }
         LaunchedEffect(dampedDragAnimation) {
@@ -143,7 +146,7 @@ fun LiquidBottomTabs(
                 .drop(1)
                 .collectLatest { index ->
                     dampedDragAnimation.animateToValue(index.toFloat())
-                    onTabSelected(index)
+                    latestOnTabSelected(index)
                 }
         }
 

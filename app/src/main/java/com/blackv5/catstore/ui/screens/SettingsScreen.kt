@@ -101,7 +101,7 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
     val context = LocalContext.current
 
     CatGlassScreen(
-        header = { CatTopBar(title = "设置", subtitle = "更新、外观与镜像") },
+        header = { CatTopBar(title = "设置") },
         bottomPadding = 150.dp,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -110,14 +110,12 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
             CatGroup {
                 SettingsSwitchRow(
                     title = "包含预发布版本",
-                    summary = "含 pre / beta / rc",
                     checked = state.settings.includePrerelease,
                     onCheckedChange = viewModel::setIncludePrerelease,
                 )
                 CatDivider()
                 SettingsSwitchRow(
                     title = "启动时检查更新",
-                    summary = "打开应用时刷新一次",
                     checked = state.settings.autoCheckOnLaunch,
                     onCheckedChange = viewModel::setAutoCheckOnLaunch,
                 )
@@ -142,7 +140,6 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
             CatGroup {
                 CatListRow(
                     title = "镜像顺序",
-                    summary = "长按行设置 · 拖动 ☰ 排序",
                     trailing = {
                         CatMenuPill(text = "${state.settings.mirrors.count { it.enabled }} 个启用")
                     },
@@ -150,10 +147,7 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
 
                 if (state.settings.mirrors.isEmpty()) {
                     CatDivider()
-                    CatListRow(
-                        title = "没有镜像",
-                        summary = "当前只使用直连",
-                    )
+                    CatListRow(title = "没有镜像")
                 } else {
                     val mirrors = state.settings.mirrors
                     var draggingId by remember { mutableStateOf<String?>(null) }
@@ -207,7 +201,6 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                 CatDivider()
                 CatListRow(
                     title = "直连 GitHub",
-                    summary = "镜像全失败时回退",
                     leading = {
                         Icon(
                             imageVector = Icons.Outlined.CheckCircle,
@@ -252,7 +245,6 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
             CatGroup {
                 CatListRow(
                     title = "故障日志",
-                    summary = "排查用，可导出",
                     onClick = viewModel::openDiagnostics,
                     chevron = true,
                 )
@@ -273,7 +265,6 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
             CatGroup {
                 CatListRow(
                     title = "Cat Store ${BuildConfig.VERSION_NAME}",
-                    summary = "版本检查与开源许可",
                     onClick = viewModel::openAbout,
                     leading = { CatStoreIcon(size = 36.dp) },
                     chevron = true,
@@ -305,9 +296,9 @@ private const val CatDragSwapRatio = 0.6f
 @Composable
 private fun SettingsSwitchRow(
     title: String,
-    summary: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    summary: String? = null,
     enabled: Boolean = true,
 ) {
     CatListRow(
@@ -652,7 +643,7 @@ private fun MirrorDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 10.dp),
-                    supportingText = "支持 {url} 或 {owner}{repo}{tag}{asset}",
+                    supportingText = "{url} {owner} {repo} {tag} {asset}",
                     isError = error != null,
                 )
                 Row(
@@ -665,11 +656,13 @@ private fun MirrorDialog(
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
-                        Text(
-                            text = if (apiCapable) "数据请求也走该镜像" else "需含 {url}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        if (!apiCapable) {
+                            Text(
+                                text = "需含 {url}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     CatSwitch(
                         checked = apiEnabled && apiCapable,

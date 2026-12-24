@@ -69,7 +69,7 @@ fun PendingSelectionBar(
     if (confirming) {
         CatConfirmDialog(
             title = "移除 $selectedCount 个待关联条目？",
-            message = "将移除这些条目在应用库里的跟踪记录，已安装的应用不会被卸载。之后仍可重新导入。",
+            message = "移除这 $selectedCount 个条目的跟踪记录，不卸载应用。",
             confirmText = "移除",
             onConfirm = {
                 confirming = false

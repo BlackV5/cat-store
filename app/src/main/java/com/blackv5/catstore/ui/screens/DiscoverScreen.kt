@@ -88,7 +88,7 @@ fun DiscoverScreen(state: StoreUiState, viewModel: StoreViewModel) {
     }
 
     CatGlassScreen(
-        header = { CatTopBar(title = "发现", subtitle = "检索 GitHub 上的 Android 应用") },
+        header = { CatTopBar(title = "发现") },
         bottomPadding = 150.dp,
     ) {
         item {
@@ -196,7 +196,7 @@ private fun LazyListScope.searchResultItems(state: StoreUiState, viewModel: Stor
             EmptyState(
                 icon = Icons.Outlined.Search,
                 title = "没有找到仓库",
-                body = "换一个关键词，或直接输入 owner/repo 后前往仓库详情。",
+                body = "换个关键词，或输入 owner/repo。",
             )
         }
     }

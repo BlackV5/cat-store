@@ -74,7 +74,7 @@ fun AssetPickerDialog(state: StoreUiState, viewModel: StoreViewModel) {
                 }
 
                 Text(
-                    text = "锁定后，后续更新只下载这个文件；标有「不兼容本机」的文件无法在本机安装。",
+                    text = "锁定后只下载这个文件；不兼容本机的文件无法安装。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
