@@ -18,9 +18,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,8 +54,6 @@ import com.blackv5.catstore.ui.components.CatListRow
 import com.blackv5.catstore.ui.components.CatDropdownMenu
 import com.blackv5.catstore.ui.components.CatMenuItem
 import com.blackv5.catstore.ui.components.CatMenuPill
-import com.blackv5.catstore.ui.components.catMenuTrigger
-import com.blackv5.catstore.ui.components.rememberCatMenuState
 import com.blackv5.catstore.ui.components.CatMiniScreen
 import com.blackv5.catstore.ui.components.CatOverlayHeader
 import com.blackv5.catstore.ui.components.CatPrimaryButton
@@ -85,7 +80,7 @@ import com.blackv5.catstore.ui.theme.rememberThemeSeed
 @Composable
 fun ThemeScreen(state: StoreUiState, viewModel: StoreViewModel) {
     BackHandler { viewModel.closeOverlay() }
-    val colorStyleMenu = rememberCatMenuState()
+    var colorStyleMenuOpen by remember { mutableStateOf(false) }
     var addColorDialog by remember { mutableStateOf(false) }
     var deletingColor by remember { mutableStateOf<Long?>(null) }
     val context = LocalContext.current
@@ -236,8 +231,7 @@ fun ThemeScreen(state: StoreUiState, viewModel: StoreViewModel) {
             CatGroup {
                 CatListRow(
                     title = "色彩风格",
-                    onClick = { colorStyleMenu.open() },
-                    modifier = Modifier.catMenuTrigger(colorStyleMenu),
+                    onClick = { colorStyleMenuOpen = true },
                     trailing = {
                         Box {
                             CatMenuPill(
@@ -246,8 +240,8 @@ fun ThemeScreen(state: StoreUiState, viewModel: StoreViewModel) {
                                 expandable = true,
                             )
                             CatDropdownMenu(
-                                state = colorStyleMenu,
-                                minWidth = 220.dp,
+                                expanded = colorStyleMenuOpen,
+                                onDismissRequest = { colorStyleMenuOpen = false },
                             ) {
                                 CatColorStyle.entries.forEach { style ->
                                     CatMenuItem(

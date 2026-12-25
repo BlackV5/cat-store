@@ -11,7 +11,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,13 +64,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.onLongClick
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.blackv5.catstore.domain.PinState
 import com.blackv5.catstore.domain.TrackedApp
@@ -84,10 +79,6 @@ import com.blackv5.catstore.ui.components.CatConfirmDialog
 import com.blackv5.catstore.ui.components.CatDropdownMenu
 import com.blackv5.catstore.ui.components.CatMenuDivider
 import com.blackv5.catstore.ui.components.CatMenuItem
-import com.blackv5.catstore.ui.components.CatMenuState
-import com.blackv5.catstore.ui.components.CatMenuTriggerMode
-import com.blackv5.catstore.ui.components.catMenuTrigger
-import com.blackv5.catstore.ui.components.rememberCatMenuState
 import com.blackv5.catstore.ui.components.CatGlassScreen
 import com.blackv5.catstore.ui.components.CatPrimaryButton
 import com.blackv5.catstore.ui.components.CatPrimaryIconButton
@@ -117,7 +108,7 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
     val managed = remember(state.library) { state.library.filter { it.hasRepo && !it.updateAvailable } }
     val pending = state.pendingLinks
     var pendingDelete by remember { mutableStateOf<TrackedApp?>(null) }
-    val libraryMenu = rememberCatMenuState()
+    var libraryMenuOpen by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val navigationBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -163,11 +154,11 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                     CatSecondaryIconButton(
                         icon = Icons.Outlined.MoreVert,
                         contentDescription = "更多操作",
-                        onClick = { libraryMenu.open() },
-                        modifier = Modifier.catMenuTrigger(libraryMenu),
+                        onClick = { libraryMenuOpen = true },
                     )
                     CatDropdownMenu(
-                        state = libraryMenu,
+                        expanded = libraryMenuOpen,
+                        onDismissRequest = { libraryMenuOpen = false },
                         title = "应用库",
                         subtitle = "共 ${state.library.size} 个条目",
                     ) {
@@ -503,29 +494,19 @@ private fun LibraryCard(
     val error = app.lastError
     // 长按出菜单而不是直接问「要不要移除」：单个应用的检查更新、从本地安装都需要一个入口，
     // 但卡片右侧已经有一个主操作按钮，再塞图标就变成一排同等权重的按钮了。
-    val menu = rememberCatMenuState()
+    var menuOpen by remember { mutableStateOf(false) }
 
-    CatCard(
-        modifier = Modifier
-            // 长按打开菜单：长按之后不抬手可直接滑到菜单项上松手选中（FlClash 手势）。
-            // 读屏的点击/长按语义因此要自己补上。
-            .semantics {
-                onClick(label = "打开仓库") {
-                    onClick()
-                    true
-                }
-                onLongClick(label = "更多操作") {
-                    menu.open()
-                    true
-                }
-            }
-            .catMenuTrigger(
-                state = menu,
-                mode = CatMenuTriggerMode.LongPress,
-                onTap = onClick,
-            ),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+    Box {
+        CatCard(
+            modifier = Modifier
+                .clip(CatShape.md)
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = { menuOpen = true },
+                    onLongClickLabel = "更多操作",
+                ),
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CatAvatar(url = app.iconUrl, name = app.displayName, size = 44.dp)
                 Spacer(modifier = Modifier.width(12.dp))
@@ -678,64 +659,66 @@ private fun LibraryCard(
                     )
                 }
             }
+            }
+        }
 
-            CatDropdownMenu(
-                state = menu,
-                title = app.displayName,
-                subtitle = app.repoFullName,
-            ) {
+        CatDropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+            title = app.displayName,
+            subtitle = app.repoFullName,
+        ) {
+            CatMenuItem(
+                text = "检查更新",
+                icon = Icons.Outlined.Refresh,
+                onClick = {
+                    onCheck()
+                },
+            )
+            if (app.updateAvailable) {
+                // 查到新版本之后不必再回卡片找按钮，菜单里直接给下载入口。
                 CatMenuItem(
-                    text = "检查更新",
-                    icon = Icons.Outlined.Refresh,
-                    onClick = {
-                        onCheck()
-                    },
-                )
-                if (app.updateAvailable) {
-                    // 查到新版本之后不必再回卡片找按钮，菜单里直接给下载入口。
-                    CatMenuItem(
-                        text = "安装更新",
-                        icon = Icons.Outlined.FileDownload,
-                        onClick = {
-                                onUpdate()
-                        },
-                    )
-                }
-                CatMenuItem(
-                    text = "从本地安装",
+                    text = "安装更新",
                     icon = Icons.Outlined.FileDownload,
                     onClick = {
-                        onInstallLocal()
-                    },
-                )
-                // 忽略更新只针对这一个应用，不删记录也不影响其它应用；恢复时会立刻重新检查一次。
-                if (app.ignoreUpdates) {
-                    CatMenuItem(
-                        text = "恢复更新提示",
-                        icon = Icons.Outlined.Visibility,
-                        onClick = {
-                                onResumeUpdates()
-                        },
-                    )
-                } else {
-                    CatMenuItem(
-                        text = "忽略此应用更新",
-                        icon = Icons.Outlined.VisibilityOff,
-                        onClick = {
-                                onIgnoreUpdates()
-                        },
-                    )
-                }
-                CatMenuDivider()
-                CatMenuItem(
-                    text = "从应用库移除",
-                    icon = Icons.Outlined.Delete,
-                    danger = true,
-                    onClick = {
-                        onRemove()
+                        onUpdate()
                     },
                 )
             }
+            CatMenuItem(
+                text = "从本地安装",
+                icon = Icons.Outlined.FileDownload,
+                onClick = {
+                    onInstallLocal()
+                },
+            )
+            // 忽略更新只针对这一个应用，不删记录也不影响其它应用；恢复时会立刻重新检查一次。
+            if (app.ignoreUpdates) {
+                CatMenuItem(
+                    text = "恢复更新提示",
+                    icon = Icons.Outlined.Visibility,
+                    onClick = {
+                        onResumeUpdates()
+                    },
+                )
+            } else {
+                CatMenuItem(
+                    text = "忽略此应用更新",
+                    icon = Icons.Outlined.VisibilityOff,
+                    onClick = {
+                        onIgnoreUpdates()
+                    },
+                )
+            }
+            CatMenuDivider()
+            CatMenuItem(
+                text = "从应用库移除",
+                icon = Icons.Outlined.Delete,
+                danger = true,
+                onClick = {
+                    onRemove()
+                },
+            )
         }
     }
 }

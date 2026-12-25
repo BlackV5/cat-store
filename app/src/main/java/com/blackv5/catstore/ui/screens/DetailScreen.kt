@@ -2,6 +2,7 @@ package com.blackv5.catstore.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -64,8 +65,6 @@ import com.blackv5.catstore.ui.components.CatBannerTone
 import com.blackv5.catstore.ui.components.CatCard
 import com.blackv5.catstore.ui.components.CatConfirmDialog
 import com.blackv5.catstore.ui.components.CatDropdownMenu
-import com.blackv5.catstore.ui.components.catMenuTrigger
-import com.blackv5.catstore.ui.components.rememberCatMenuState
 import com.blackv5.catstore.ui.components.CatGlassScreen
 import com.blackv5.catstore.ui.components.CatMarkdown
 import com.blackv5.catstore.ui.components.CatMenuDivider
@@ -248,7 +247,7 @@ private fun HeroCard(
 ) {
     val summary = detail.summary
     val tracked = detail.tracked
-    val menu = rememberCatMenuState()
+    var menuOpen by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
 
@@ -290,17 +289,18 @@ private fun HeroCard(
                         }
                     }
                 }
-                CatSecondaryIconButton(
-                    icon = Icons.Outlined.MoreVert,
-                    contentDescription = "更多操作",
-                    onClick = { menu.open() },
-                    modifier = Modifier.catMenuTrigger(menu),
-                )
-                CatDropdownMenu(
-                    state = menu,
-                    title = summary.fullName,
-                    subtitle = "仓库操作",
-                ) {
+                Box {
+                    CatSecondaryIconButton(
+                        icon = Icons.Outlined.MoreVert,
+                        contentDescription = "更多操作",
+                        onClick = { menuOpen = true },
+                    )
+                    CatDropdownMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false },
+                        title = summary.fullName,
+                        subtitle = "仓库操作",
+                    ) {
                     CatMenuItem(
                         text = "在 GitHub 打开",
                         icon = Icons.AutoMirrored.Outlined.OpenInNew,
@@ -413,6 +413,7 @@ private fun HeroCard(
                                 confirmRemove = true
                             },
                         )
+                    }
                     }
                 }
             }

@@ -45,7 +45,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
@@ -68,8 +67,6 @@ import com.blackv5.catstore.ui.StoreViewModel
 import com.blackv5.catstore.ui.components.CatChevron
 import com.blackv5.catstore.ui.components.CatDivider
 import com.blackv5.catstore.ui.components.CatDropdownMenu
-import com.blackv5.catstore.ui.components.rememberCatMenuState
-import com.blackv5.catstore.ui.components.screenRect
 import com.blackv5.catstore.ui.components.CatGlassScreen
 import com.blackv5.catstore.ui.components.CatGroup
 import com.blackv5.catstore.ui.components.CatListRow
@@ -408,8 +405,7 @@ private fun MirrorRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val menu = rememberCatMenuState()
-    val menuAnchor = remember { arrayOf(Rect.Zero) }
+    var menuOpen by remember { mutableStateOf(false) }
     val apiCapable = mirror.template.contains("{url}")
     val haptic = LocalHapticFeedback.current
     val dragStartLatest by rememberUpdatedState(onDragStart)
@@ -421,17 +417,14 @@ private fun MirrorRow(
         modifier = Modifier
             .zIndex(if (dragging) 1f else 0f)
             .graphicsLayer { translationY = dragOffset }
-            .onGloballyPositioned {
-                onMeasured(it.size.height)
-                if (it.isAttached) menuAnchor[0] = it.screenRect()
-            },
+            .onGloballyPositioned { onMeasured(it.size.height) },
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .combinedClickable(
                     onClick = {},
-                    onLongClick = { menu.open(menuAnchor[0]) },
+                    onLongClick = { menuOpen = true },
                     onLongClickLabel = "镜像设置",
                 )
                 .padding(start = 4.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
@@ -510,7 +503,8 @@ private fun MirrorRow(
         }
 
         CatDropdownMenu(
-            state = menu,
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
             title = mirror.name.ifBlank { "未命名镜像" },
             subtitle = if (mirror.enabled) "已启用" else "已停用",
         ) {

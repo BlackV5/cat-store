@@ -46,8 +46,6 @@ import com.blackv5.catstore.ui.components.CatBannerTone
 import com.blackv5.catstore.ui.components.CatCard
 import com.blackv5.catstore.ui.components.CatConfirmDialog
 import com.blackv5.catstore.ui.components.CatDropdownMenu
-import com.blackv5.catstore.ui.components.catMenuTrigger
-import com.blackv5.catstore.ui.components.rememberCatMenuState
 import com.blackv5.catstore.ui.components.CatGlassScreen
 import com.blackv5.catstore.ui.components.CatMenuItem
 import com.blackv5.catstore.ui.components.CatMenuDivider
@@ -61,6 +59,7 @@ import com.blackv5.catstore.ui.components.PackageIcon
 import com.blackv5.catstore.ui.components.PendingLinkRow
 import com.blackv5.catstore.ui.components.PendingSelectionBar
 import com.blackv5.catstore.ui.components.StatusPill
+import com.blackv5.catstore.ui.theme.CatShape
 import com.blackv5.catstore.ui.theme.catBlockColor
 
 /**
@@ -505,17 +504,19 @@ private fun MatchRow(
     onChoose: (Int) -> Unit,
     onRemove: () -> Unit,
 ) {
-    val menu = rememberCatMenuState()
+    var menuOpen by remember { mutableStateOf(false) }
     val chosen = item.chosenRepo
     val needsChoice = item.needsChoice
 
     // 待选择时整行点击直接打开候选列表——这时候勾选没有意义，
     // 点一下就在两个同名仓库里二选一，比「先点勾选框发现点不动」顺手。
     CatCard(
-        modifier = Modifier.combinedClickable(
-            onClick = if (needsChoice) ({ menu.open() }) else onToggle,
-            onLongClick = onRemove,
-        ),
+        modifier = Modifier
+            .clip(CatShape.md)
+            .combinedClickable(
+                onClick = if (needsChoice) ({ menuOpen = true }) else onToggle,
+                onLongClick = onRemove,
+            ),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -575,14 +576,14 @@ private fun MatchRow(
                         item.candidates.isEmpty() -> "未匹配仓库"
                         else -> "不关联仓库"
                     },
-                    onClick = { menu.open() },
-                    modifier = Modifier.catMenuTrigger(menu),
+                    onClick = { menuOpen = true },
                     icon = Icons.Outlined.Link,
                     compact = true,
                     dropdown = true,
                 )
                 CatDropdownMenu(
-                    state = menu,
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
                     title = "关联仓库",
                     subtitle = when {
                         item.candidates.isEmpty() -> "无候选"
