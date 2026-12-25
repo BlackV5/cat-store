@@ -45,6 +45,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
@@ -67,6 +68,8 @@ import com.blackv5.catstore.ui.StoreViewModel
 import com.blackv5.catstore.ui.components.CatChevron
 import com.blackv5.catstore.ui.components.CatDivider
 import com.blackv5.catstore.ui.components.CatDropdownMenu
+import com.blackv5.catstore.ui.components.rememberCatMenuState
+import com.blackv5.catstore.ui.components.screenRect
 import com.blackv5.catstore.ui.components.CatGlassScreen
 import com.blackv5.catstore.ui.components.CatGroup
 import com.blackv5.catstore.ui.components.CatListRow
@@ -352,38 +355,6 @@ private fun PermissionRow(
     )
 }
 
-/** 「标题 + 右侧当前值」的一行：点行或点胶囊，菜单都从胶囊正下方展开。 */
-@Composable
-private fun MenuRow(
-    title: String,
-    value: String,
-    valueColor: Color,
-    expanded: Boolean,
-    onOpen: () -> Unit,
-    onDismiss: () -> Unit,
-    menuTitle: String,
-    summary: String? = null,
-    menu: @Composable () -> Unit,
-) {
-    CatListRow(
-        title = title,
-        summary = summary,
-        onClick = onOpen,
-        trailing = {
-            Box {
-                CatMenuPill(text = value, color = valueColor, expandable = true)
-                CatDropdownMenu(
-                    expanded = expanded,
-                    onDismissRequest = onDismiss,
-                    title = menuTitle,
-                ) {
-                    menu()
-                }
-            }
-        },
-    )
-}
-
 /** 应用签名整串显示：SHA-256 是 64 位十六进制，截断成「前 20 位…」等于没给。点一下复制。 */
 @Composable
 private fun SignatureRow(signature: String?, onCopy: (String) -> Unit) {
@@ -437,7 +408,8 @@ private fun MirrorRow(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
+    val menu = rememberCatMenuState()
+    val menuAnchor = remember { arrayOf(Rect.Zero) }
     val apiCapable = mirror.template.contains("{url}")
     val haptic = LocalHapticFeedback.current
     val dragStartLatest by rememberUpdatedState(onDragStart)
@@ -449,14 +421,17 @@ private fun MirrorRow(
         modifier = Modifier
             .zIndex(if (dragging) 1f else 0f)
             .graphicsLayer { translationY = dragOffset }
-            .onGloballyPositioned { onMeasured(it.size.height) },
+            .onGloballyPositioned {
+                onMeasured(it.size.height)
+                if (it.isAttached) menuAnchor[0] = it.screenRect()
+            },
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .combinedClickable(
                     onClick = {},
-                    onLongClick = { menuOpen = true },
+                    onLongClick = { menu.open(menuAnchor[0]) },
                     onLongClickLabel = "镜像设置",
                 )
                 .padding(start = 4.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
@@ -535,8 +510,7 @@ private fun MirrorRow(
         }
 
         CatDropdownMenu(
-            expanded = menuOpen,
-            onDismissRequest = { menuOpen = false },
+            state = menu,
             title = mirror.name.ifBlank { "未命名镜像" },
             subtitle = if (mirror.enabled) "已启用" else "已停用",
         ) {
@@ -544,7 +518,6 @@ private fun MirrorRow(
                 text = "编辑镜像",
                 icon = Icons.Outlined.Edit,
                 onClick = {
-                    menuOpen = false
                     onEdit()
                 },
             )
@@ -552,7 +525,6 @@ private fun MirrorRow(
                 text = "测试连接",
                 icon = Icons.Outlined.Speed,
                 onClick = {
-                    menuOpen = false
                     onTest()
                 },
                 trailing = {
@@ -573,7 +545,6 @@ private fun MirrorRow(
                 icon = Icons.Outlined.Cloud,
                 enabled = apiCapable,
                 onClick = {
-                    menuOpen = false
                     onApiToggle(!mirror.apiEnabled)
                 },
                 trailing = {
@@ -597,7 +568,6 @@ private fun MirrorRow(
                 icon = Icons.Outlined.Delete,
                 danger = true,
                 onClick = {
-                    menuOpen = false
                     onDelete()
                 },
             )

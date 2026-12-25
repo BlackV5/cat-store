@@ -84,6 +84,10 @@ import com.blackv5.catstore.ui.components.CatConfirmDialog
 import com.blackv5.catstore.ui.components.CatDropdownMenu
 import com.blackv5.catstore.ui.components.CatMenuDivider
 import com.blackv5.catstore.ui.components.CatMenuItem
+import com.blackv5.catstore.ui.components.CatMenuState
+import com.blackv5.catstore.ui.components.CatMenuTriggerMode
+import com.blackv5.catstore.ui.components.catMenuTrigger
+import com.blackv5.catstore.ui.components.rememberCatMenuState
 import com.blackv5.catstore.ui.components.CatGlassScreen
 import com.blackv5.catstore.ui.components.CatPrimaryButton
 import com.blackv5.catstore.ui.components.CatPrimaryIconButton
@@ -113,7 +117,7 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
     val managed = remember(state.library) { state.library.filter { it.hasRepo && !it.updateAvailable } }
     val pending = state.pendingLinks
     var pendingDelete by remember { mutableStateOf<TrackedApp?>(null) }
-    var libraryMenu by remember { mutableStateOf(false) }
+    val libraryMenu = rememberCatMenuState()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val navigationBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -159,11 +163,11 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                     CatSecondaryIconButton(
                         icon = Icons.Outlined.MoreVert,
                         contentDescription = "更多操作",
-                        onClick = { libraryMenu = true },
+                        onClick = { libraryMenu.open() },
+                        modifier = Modifier.catMenuTrigger(libraryMenu),
                     )
                     CatDropdownMenu(
-                        expanded = libraryMenu,
-                        onDismissRequest = { libraryMenu = false },
+                        state = libraryMenu,
                         title = "应用库",
                         subtitle = "共 ${state.library.size} 个条目",
                     ) {
@@ -171,7 +175,6 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                             text = "导入应用",
                             icon = Icons.Outlined.FileDownload,
                             onClick = {
-                                libraryMenu = false
                                 viewModel.openImport()
                             },
                         )
@@ -180,7 +183,6 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                             text = "导出目录",
                             icon = Icons.Outlined.Upload,
                             onClick = {
-                                libraryMenu = false
                                 exportCatalog()
                             },
                         )
@@ -188,7 +190,6 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                             text = "从清单恢复",
                             icon = Icons.Outlined.Restore,
                             onClick = {
-                                libraryMenu = false
                                 openManifest.launch(arrayOf("*/*"))
                             },
                         )
@@ -198,7 +199,6 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                             icon = Icons.Outlined.Refresh,
                             enabled = !state.checking,
                             onClick = {
-                                libraryMenu = false
                                 viewModel.checkUpdates()
                             },
                         )
@@ -503,14 +503,11 @@ private fun LibraryCard(
     val error = app.lastError
     // 长按出菜单而不是直接问「要不要移除」：单个应用的检查更新、从本地安装都需要一个入口，
     // 但卡片右侧已经有一个主操作按钮，再塞图标就变成一排同等权重的按钮了。
-    var menuOpen by remember { mutableStateOf(false) }
-    // 长按点在哪，菜单就从那里展开（相对卡片顶部的位移）。
-    var menuOffsetY by remember { mutableStateOf(0.dp) }
-    val density = LocalDensity.current
+    val menu = rememberCatMenuState()
 
     CatCard(
         modifier = Modifier
-            // 用 pointerInput 而不是 combinedClickable，是为了拿到长按落点，让菜单贴在那一点；
+            // 长按打开菜单：长按之后不抬手可直接滑到菜单项上松手选中（FlClash 手势）。
             // 读屏的点击/长按语义因此要自己补上。
             .semantics {
                 onClick(label = "打开仓库") {
@@ -518,19 +515,15 @@ private fun LibraryCard(
                     true
                 }
                 onLongClick(label = "更多操作") {
-                    menuOpen = true
+                    menu.open()
                     true
                 }
             }
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onTap = { onClick() },
-                    onLongPress = { position ->
-                        menuOffsetY = with(density) { position.y.toDp() }
-                        menuOpen = true
-                    },
-                )
-            },
+            .catMenuTrigger(
+                state = menu,
+                mode = CatMenuTriggerMode.LongPress,
+                onTap = onClick,
+            ),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -687,17 +680,14 @@ private fun LibraryCard(
             }
 
             CatDropdownMenu(
-                expanded = menuOpen,
-                onDismissRequest = { menuOpen = false },
+                state = menu,
                 title = app.displayName,
                 subtitle = app.repoFullName,
-                offset = DpOffset(0.dp, menuOffsetY),
             ) {
                 CatMenuItem(
                     text = "检查更新",
                     icon = Icons.Outlined.Refresh,
                     onClick = {
-                        menuOpen = false
                         onCheck()
                     },
                 )
@@ -707,8 +697,7 @@ private fun LibraryCard(
                         text = "安装更新",
                         icon = Icons.Outlined.FileDownload,
                         onClick = {
-                            menuOpen = false
-                            onUpdate()
+                                onUpdate()
                         },
                     )
                 }
@@ -716,7 +705,6 @@ private fun LibraryCard(
                     text = "从本地安装",
                     icon = Icons.Outlined.FileDownload,
                     onClick = {
-                        menuOpen = false
                         onInstallLocal()
                     },
                 )
@@ -726,8 +714,7 @@ private fun LibraryCard(
                         text = "恢复更新提示",
                         icon = Icons.Outlined.Visibility,
                         onClick = {
-                            menuOpen = false
-                            onResumeUpdates()
+                                onResumeUpdates()
                         },
                     )
                 } else {
@@ -735,8 +722,7 @@ private fun LibraryCard(
                         text = "忽略此应用更新",
                         icon = Icons.Outlined.VisibilityOff,
                         onClick = {
-                            menuOpen = false
-                            onIgnoreUpdates()
+                                onIgnoreUpdates()
                         },
                     )
                 }
@@ -746,7 +732,6 @@ private fun LibraryCard(
                     icon = Icons.Outlined.Delete,
                     danger = true,
                     onClick = {
-                        menuOpen = false
                         onRemove()
                     },
                 )

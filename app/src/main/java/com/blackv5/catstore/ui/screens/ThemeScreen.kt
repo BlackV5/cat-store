@@ -54,7 +54,11 @@ import com.blackv5.catstore.ui.components.CatDivider
 import com.blackv5.catstore.ui.components.CatGlassScreen
 import com.blackv5.catstore.ui.components.CatGroup
 import com.blackv5.catstore.ui.components.CatListRow
+import com.blackv5.catstore.ui.components.CatDropdownMenu
+import com.blackv5.catstore.ui.components.CatMenuItem
 import com.blackv5.catstore.ui.components.CatMenuPill
+import com.blackv5.catstore.ui.components.catMenuTrigger
+import com.blackv5.catstore.ui.components.rememberCatMenuState
 import com.blackv5.catstore.ui.components.CatMiniScreen
 import com.blackv5.catstore.ui.components.CatOverlayHeader
 import com.blackv5.catstore.ui.components.CatPrimaryButton
@@ -81,7 +85,7 @@ import com.blackv5.catstore.ui.theme.rememberThemeSeed
 @Composable
 fun ThemeScreen(state: StoreUiState, viewModel: StoreViewModel) {
     BackHandler { viewModel.closeOverlay() }
-    var colorStyleMenu by remember { mutableStateOf(false) }
+    val colorStyleMenu = rememberCatMenuState()
     var addColorDialog by remember { mutableStateOf(false) }
     var deletingColor by remember { mutableStateOf<Long?>(null) }
     val context = LocalContext.current
@@ -232,57 +236,24 @@ fun ThemeScreen(state: StoreUiState, viewModel: StoreViewModel) {
             CatGroup {
                 CatListRow(
                     title = "色彩风格",
-                    onClick = { colorStyleMenu = true },
+                    onClick = { colorStyleMenu.open() },
+                    modifier = Modifier.catMenuTrigger(colorStyleMenu),
                     trailing = {
-                        // 用 Material 3 的 ExposedDropdownMenuBox 做锚定与定位（库负责贴锚点弹出、
-                        // 空间不足自动向上翻、跟随键盘/窗口变化），不再自己用 Box 叠一个零偏移的菜单。
-                        ExposedDropdownMenuBox(
-                            expanded = colorStyleMenu,
-                            onExpandedChange = { colorStyleMenu = it },
-                        ) {
+                        Box {
                             CatMenuPill(
                                 text = colorStyleLabel(settings.colorStyle),
                                 color = MaterialTheme.colorScheme.primary,
                                 expandable = true,
-                                modifier = Modifier.menuAnchor(
-                                    ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                                ),
                             )
-                            ExposedDropdownMenu(
-                                expanded = colorStyleMenu,
-                                onDismissRequest = { colorStyleMenu = false },
-                                matchAnchorWidth = false,
-                                modifier = Modifier.widthIn(min = 220.dp),
-                                shape = CatShape.xxl,
-                                containerColor = catCardColor(),
-                                tonalElevation = 0.dp,
-                                shadowElevation = 10.dp,
-                                border = null,
+                            CatDropdownMenu(
+                                state = colorStyleMenu,
+                                minWidth = 220.dp,
                             ) {
                                 CatColorStyle.entries.forEach { style ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = colorStyleLabel(style),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                            )
-                                        },
-                                        onClick = {
-                                            colorStyleMenu = false
-                                            viewModel.setColorStyle(style)
-                                        },
-                                        trailingIcon = if (style == settings.colorStyle) {
-                                            {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.Check,
-                                                    contentDescription = "当前",
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(18.dp),
-                                                )
-                                            }
-                                        } else {
-                                            null
-                                        },
+                                    CatMenuItem(
+                                        text = colorStyleLabel(style),
+                                        icon = if (style == settings.colorStyle) Icons.Outlined.Check else null,
+                                        onClick = { viewModel.setColorStyle(style) },
                                     )
                                 }
                             }

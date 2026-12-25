@@ -64,6 +64,8 @@ import com.blackv5.catstore.ui.components.CatBannerTone
 import com.blackv5.catstore.ui.components.CatCard
 import com.blackv5.catstore.ui.components.CatConfirmDialog
 import com.blackv5.catstore.ui.components.CatDropdownMenu
+import com.blackv5.catstore.ui.components.catMenuTrigger
+import com.blackv5.catstore.ui.components.rememberCatMenuState
 import com.blackv5.catstore.ui.components.CatGlassScreen
 import com.blackv5.catstore.ui.components.CatMarkdown
 import com.blackv5.catstore.ui.components.CatMenuDivider
@@ -246,7 +248,7 @@ private fun HeroCard(
 ) {
     val summary = detail.summary
     val tracked = detail.tracked
-    var menuOpen by remember { mutableStateOf(false) }
+    val menu = rememberCatMenuState()
     var confirmRemove by remember { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
 
@@ -291,11 +293,11 @@ private fun HeroCard(
                 CatSecondaryIconButton(
                     icon = Icons.Outlined.MoreVert,
                     contentDescription = "更多操作",
-                    onClick = { menuOpen = true },
+                    onClick = { menu.open() },
+                    modifier = Modifier.catMenuTrigger(menu),
                 )
                 CatDropdownMenu(
-                    expanded = menuOpen,
-                    onDismissRequest = { menuOpen = false },
+                    state = menu,
                     title = summary.fullName,
                     subtitle = "仓库操作",
                 ) {
@@ -303,7 +305,6 @@ private fun HeroCard(
                         text = "在 GitHub 打开",
                         icon = Icons.AutoMirrored.Outlined.OpenInNew,
                         onClick = {
-                            menuOpen = false
                             uriHandler.openUri(summary.htmlUrl)
                         },
                     )
@@ -313,7 +314,6 @@ private fun HeroCard(
                             text = "检查更新",
                             icon = Icons.Outlined.Refresh,
                             onClick = {
-                                menuOpen = false
                                 onCheck()
                             },
                         )
@@ -322,7 +322,6 @@ private fun HeroCard(
                             text = "从本地安装",
                             icon = Icons.Outlined.FileDownload,
                             onClick = {
-                                menuOpen = false
                                 onInstallLocal()
                             },
                         )
@@ -331,7 +330,6 @@ private fun HeroCard(
                             text = if (tracked.pin != null) "更换锁定文件" else "选择锁定文件",
                             icon = if (tracked.pin != null) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
                             onClick = {
-                                menuOpen = false
                                 onPickAsset()
                             },
                         )
@@ -340,7 +338,6 @@ private fun HeroCard(
                                 text = "解锁，跟随最新版本",
                                 icon = Icons.Outlined.LockOpen,
                                 onClick = {
-                                    menuOpen = false
                                     onUnlock()
                                 },
                             )
@@ -348,7 +345,6 @@ private fun HeroCard(
                                 text = "变体缺失时回退旧版本",
                                 icon = Icons.Outlined.History,
                                 onClick = {
-                                    menuOpen = false
                                     onToggleFallback()
                                 },
                                 trailing = {
@@ -368,7 +364,6 @@ private fun HeroCard(
                                 text = "恢复更新提示",
                                 icon = Icons.Outlined.Visibility,
                                 onClick = {
-                                    menuOpen = false
                                     onResumeUpdates()
                                 },
                             )
@@ -377,7 +372,6 @@ private fun HeroCard(
                                 text = "忽略此应用更新",
                                 icon = Icons.Outlined.VisibilityOff,
                                 onClick = {
-                                    menuOpen = false
                                     onIgnoreUpdates()
                                 },
                             )
@@ -387,7 +381,6 @@ private fun HeroCard(
                                 text = "跳过 ${tracked.latestTag}",
                                 icon = Icons.Outlined.VisibilityOff,
                                 onClick = {
-                                    menuOpen = false
                                     onSkipVersion()
                                 },
                             )
@@ -397,7 +390,6 @@ private fun HeroCard(
                                 text = "恢复提示 ${tracked.skippedReleaseTag}",
                                 icon = Icons.Outlined.Visibility,
                                 onClick = {
-                                    menuOpen = false
                                     onClearSkip()
                                 },
                             )
@@ -409,7 +401,6 @@ private fun HeroCard(
                                 icon = Icons.Outlined.Warning,
                                 danger = true,
                                 onClick = {
-                                    menuOpen = false
                                     onUninstall()
                                 },
                             )
@@ -419,7 +410,6 @@ private fun HeroCard(
                             icon = Icons.Outlined.Delete,
                             danger = true,
                             onClick = {
-                                menuOpen = false
                                 confirmRemove = true
                             },
                         )
