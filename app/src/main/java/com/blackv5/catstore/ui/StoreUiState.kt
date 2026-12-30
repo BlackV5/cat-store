@@ -146,6 +146,9 @@ data class StoreUiState(
     val checkProgress: String = "",
     /** 正在单独检查的应用集合（卡片上的 ⟳ 要转起来）；整库检查时不包含在里。 */
     val checkingPackages: Set<String> = emptySet(),
+    /** 「全部更新」批量任务是否在跑，[updateAllProgress] 形如 "2/5"（已处理完的应用数 / 总数）。 */
+    val updatingAll: Boolean = false,
+    val updateAllProgress: String = "",
     val downloads: Map<String, DownloadView> = emptyMap(),
     val query: String = "",
     /** 最近一次真正发给 GitHub 的检索式（空输入搜索时为默认推荐查询），用于高亮对应的快捷主题 chip。 */

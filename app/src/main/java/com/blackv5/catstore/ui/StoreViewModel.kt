@@ -37,6 +37,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,6 +45,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -76,6 +78,10 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
     private var searchJob: Job? = null
     private var checkJob: Job? = null
     private var matchJob: Job? = null
+    private var updateAllJob: Job? = null
+
+    /** 「全部更新」里限制同时解析 Release 的应用数，避免一口气打太多 GitHub 请求。 */
+    private val updateResolveGate = kotlinx.coroutines.sync.Semaphore(3)
 
     /** 正在做安装后复查的包名，避免「返回页面刷新」与「安装协程收尾」同时各查一遍。 */
     private val refreshChecks = mutableSetOf<String>()
@@ -391,120 +397,176 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
             postMessage("该应用正在处理中")
             return
         }
-        viewModelScope.launch {
+        viewModelScope.launch { updateAppInternal(app) }
+    }
+
+    /**
+     * 全部更新：把当前所有可更新的应用一起交给更新队列，由各项并发上限统一调度，
+     * 而不是等一个装完再开始下一个。
+     *
+     * - 解析 Release 受 [updateResolveGate] 限制，最多 3 个应用同时请求；
+     * - 下载由 PayloadDownloader 的并发信号量排队（2 个同时下），多出来的显示「排队等待其他下载」；
+     * - 提交安装由 [installGate] 串行化，因为系统同一时间只接受一个待确认的安装流程。
+     *
+     * 于是多个应用会同时出现在下载 / 排队 / 安装状态里，安装按完成顺序一个个确认，直到全部装完。
+     */
+    fun updateAll() {
+        if (updateAllJob?.isActive == true) return
+        val targets = _state.value.library.filter {
+            it.hasRepo && it.updateAvailable && !installJobs.containsKey(it.packageName)
+        }
+        if (targets.isEmpty()) {
+            postMessage("没有可更新的应用")
+            return
+        }
+        val total = targets.size
+        _state.update { it.copy(updatingAll = true, updateAllProgress = "0/$total") }
+        updateAllJob = viewModelScope.launch {
+            var finished = 0
             try {
-                // 每次更新都从系统里重新读一遍当前版本，再用最新数据解析目标文件：
-                // 库里的记录可能已经过期，拿旧记录去判定会重复下载当前版本。
-                val local = graph.inspector.installed(app.packageName)
-                val stored = graph.library.apps.value.firstOrNull { it.packageName == app.packageName } ?: app
-                val base = if (local == null) {
-                    stored.copy(
-                        installedVersionName = null,
-                        installedVersionCode = 0L,
-                        installedTag = null,
-                        installedPublishedAt = null,
-                        installedDigest = null,
-                    )
-                } else {
-                    stored.reconcileInstalled(local)
+                coroutineScope {
+                    targets.forEach { app ->
+                        launch {
+                            val job = updateResolveGate.withPermit { updateAppInternal(app) }
+                            job?.join()
+                            finished += 1
+                            _state.update { it.copy(updateAllProgress = "$finished/$total") }
+                        }
+                    }
                 }
-                val releases = graph.api.releases(base.owner, base.repo)
-                val includePre = base.includePrerelease || graph.settings.current.includePrerelease
-                when (val resolution = UpdateResolver.resolve(base, releases, graph.deviceAbis, includePre)) {
-                    is UpdateResolution.Target -> {
-                        // 本地已有这个安装包就直接拿来用（并读文件里的真实版本），不再重复下载。
-                        val payload = graph.downloader.cached(resolution.asset, base.owner, base.repo)
-                        val archive = payload?.let { withContext(Dispatchers.IO) { graph.inspector.inspect(it) } }
+            } finally {
+                _state.update { it.copy(updatingAll = false, updateAllProgress = "") }
+            }
+            postMessage("全部更新完成")
+        }
+    }
 
-                        val needInstall = when {
-                            local == null -> true
-                            archive != null -> archive.versionCode > local.versionCode
-                            else -> resolution.isUpdate
-                        }
+    /**
+     * 更新单个应用：读系统里当前版本、解析最新 Release、交给 [launchInstall]。
+     * 返回已启动的安装任务（没有需要安装的东西或解析失败时为 null），供「全部更新」等待收尾。
+     */
+    private suspend fun updateAppInternal(app: TrackedApp): Job? {
+        return try {
+            // 每次更新都从系统里重新读一遍当前版本，再用最新数据解析目标文件：
+            // 库里的记录可能已经过期，拿旧记录去判定会重复下载当前版本。
+            val local = graph.inspector.installed(app.packageName)
+            val stored = graph.library.apps.value.firstOrNull { it.packageName == app.packageName } ?: app
+            val base = if (local == null) {
+                stored.copy(
+                    installedVersionName = null,
+                    installedVersionCode = 0L,
+                    installedTag = null,
+                    installedPublishedAt = null,
+                    installedDigest = null,
+                )
+            } else {
+                stored.reconcileInstalled(local)
+            }
+            val releases = graph.api.releases(base.owner, base.repo)
+            val includePre = base.includePrerelease || graph.settings.current.includePrerelease
+            when (val resolution = UpdateResolver.resolve(base, releases, graph.deviceAbis, includePre)) {
+                is UpdateResolution.Target -> {
+                    // 本地已有这个安装包就直接拿来用（并读文件里的真实版本），不再重复下载。
+                    val payload = graph.downloader.cached(resolution.asset, base.owner, base.repo)
+                    val archive = payload?.let { withContext(Dispatchers.IO) { graph.inspector.inspect(it) } }
 
-                        if (!needInstall) {
-                            val version = archive?.versionName
-                                ?: VersionMath.pickVersion(resolution.tag, resolution.asset.name)
-                                ?: local?.versionName
-                            graph.library.update(base.packageName) {
-                                it.copy(
-                                    latestTag = resolution.tag,
-                                    latestAssetName = resolution.asset.name,
-                                    latestPublishedAt = resolution.publishedAt,
-                                    latestVersionName = VersionMath.displayVersion(
-                                        archive?.versionName,
-                                        resolution.tag,
-                                        resolution.asset.name,
-                                    ),
-                                    updateAvailable = false,
-                                    pinState = resolution.pinState,
-                                    skippedReleaseTag = it.skippedReleaseTag.takeIf { skip ->
-                                        !UpdateResolver.skipSuperseded(skip, resolution.tag)
-                                    },
-                                    lastError = null,
-                                    lastCheckedAt = System.currentTimeMillis(),
-                                )
-                            }
-                            postMessage(
-                                if (version != null) {
-                                    "${base.displayName} 已是最新版本 $version"
-                                } else {
-                                    "${base.displayName} 已是最新版本"
-                                },
-                            )
-                            return@launch
-                        }
-
-                        launchInstall(
-                            InstallPlan(
-                                key = base.packageName,
-                                owner = base.owner,
-                                repo = base.repo,
-                                tag = resolution.tag,
-                                publishedAt = resolution.publishedAt,
-                                asset = resolution.asset,
-                                lock = base.pin != null,
-                                siblingCount = resolution.siblingCount,
-                                pickedIndex = resolution.pickedIndex,
-                                existing = base,
-                                iconUrl = base.iconUrl,
-                                payload = payload,
-                            ),
-                        )
+                    val needInstall = when {
+                        local == null -> true
+                        archive != null -> archive.versionCode > local.versionCode
+                        else -> resolution.isUpdate
                     }
 
-                    is UpdateResolution.PinMissing -> {
+                    if (!needInstall) {
+                        val version = archive?.versionName
+                            ?: VersionMath.pickVersion(resolution.tag, resolution.asset.name)
+                            ?: local?.versionName
                         graph.library.update(base.packageName) {
                             it.copy(
-                                pinState = PinState.MISSING,
+                                latestTag = resolution.tag,
+                                latestAssetName = resolution.asset.name,
+                                latestPublishedAt = resolution.publishedAt,
+                                latestVersionName = VersionMath.displayVersion(
+                                    archive?.versionName,
+                                    resolution.tag,
+                                    resolution.asset.name,
+                                ),
                                 updateAvailable = false,
-                                lastError = "锁定的文件 ${resolution.expectedName} 不存在",
+                                pinState = resolution.pinState,
+                                skippedReleaseTag = it.skippedReleaseTag.takeIf { skip ->
+                                    !UpdateResolver.skipSuperseded(skip, resolution.tag)
+                                },
+                                lastError = null,
                                 lastCheckedAt = System.currentTimeMillis(),
                             )
                         }
-                        postMessage("锁定文件在新版本中不存在，已取消更新")
+                        postMessage(
+                            if (version != null) {
+                                "${base.displayName} 已是最新版本 $version"
+                            } else {
+                                "${base.displayName} 已是最新版本"
+                            },
+                        )
+                        return null
                     }
 
-                    UpdateResolution.NoRelease -> postMessage("仓库没有可用的 Release")
-                    UpdateResolution.NoCompatibleAsset -> postMessage("没有与设备 ABI 兼容的 APK")
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                // 断网 / GitHub 请求失败时，本地若已有这个应用的安装包就直接装它：
-                // 「取消安装后断网再点安装」不能因为重新解析 Release 失败而永远装不上，
-                // 缓存里的包本来就能离线安装，不该被网络请求挡在门外。
-                val text = userMessage(t)
-                when (launchCachedInstall(app)) {
-                    CachedInstall.LAUNCHED -> Diagnostics.info(
-                        "INSTALL",
-                        "更新请求失败，改用本地安装包 · ${app.displayName}",
-                        text,
+                    launchInstall(
+                        InstallPlan(
+                            key = base.packageName,
+                            owner = base.owner,
+                            repo = base.repo,
+                            tag = resolution.tag,
+                            publishedAt = resolution.publishedAt,
+                            asset = resolution.asset,
+                            lock = base.pin != null,
+                            siblingCount = resolution.siblingCount,
+                            pickedIndex = resolution.pickedIndex,
+                            existing = base,
+                            iconUrl = base.iconUrl,
+                            payload = payload,
+                        ),
                     )
-                    CachedInstall.NO_MATCH -> postMessage("$text；本地缓存的安装包不适用于当前版本，请联网后重试")
-                    CachedInstall.EMPTY -> postMessage(text)
+                }
+
+                is UpdateResolution.PinMissing -> {
+                    graph.library.update(base.packageName) {
+                        it.copy(
+                            pinState = PinState.MISSING,
+                            updateAvailable = false,
+                            lastError = "锁定的文件 ${resolution.expectedName} 不存在",
+                            lastCheckedAt = System.currentTimeMillis(),
+                        )
+                    }
+                    postMessage("锁定文件在新版本中不存在，已取消更新")
+                    null
+                }
+
+                UpdateResolution.NoRelease -> {
+                    postMessage("仓库没有可用的 Release")
+                    null
+                }
+
+                UpdateResolution.NoCompatibleAsset -> {
+                    postMessage("没有与设备 ABI 兼容的 APK")
+                    null
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            // 断网 / GitHub 请求失败时，本地若已有这个应用的安装包就直接装它：
+            // 「取消安装后断网再点安装」不能因为重新解析 Release 失败而永远装不上，
+            // 缓存里的包本来就能离线安装，不该被网络请求挡在门外。
+            val text = userMessage(t)
+            when (launchCachedInstall(app)) {
+                CachedInstall.LAUNCHED -> Diagnostics.info(
+                    "INSTALL",
+                    "更新请求失败，改用本地安装包 · ${app.displayName}",
+                    text,
+                )
+                CachedInstall.NO_MATCH -> postMessage("$text；本地缓存的安装包不适用于当前版本，请联网后重试")
+                CachedInstall.EMPTY -> postMessage(text)
+            }
+            null
         }
     }
 
@@ -1914,10 +1976,10 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 
-    private fun launchInstall(plan: InstallPlan) {
+    private fun launchInstall(plan: InstallPlan): Job? {
         if (installJobs.containsKey(plan.key)) {
             postMessage("该任务正在进行中")
-            return
+            return null
         }
 
         // 详情页按附件 id 把进度挂到对应那一行（本地缓存安装 id=0，退化成按文件名匹配）。
@@ -2096,7 +2158,9 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
                 if (installJobs[plan.key] === self) clearDownload(plan.key)
                 // 装完立刻复查这一个应用：不复查的话库里还挂着「可更新」，用户得自己再点一次
                 // 才会变「已是最新」。这里静默跑，结论已经由「已安装 x」提示过了，不重复弹。
-                installedPackage?.let { refreshAfterInstall(it) }
+                // 等复查结束再收尾：批量更新要等所有应用都复查完才算这一项处理完，
+                // 否则批次刚结束、库里还挂着「可更新」，按钮会立刻又亮起来。
+                installedPackage?.let { refreshAfterInstall(it)?.join() }
             } catch (e: CancellationException) {
                 if (installJobs[plan.key] === self) clearDownload(plan.key)
                 throw e
@@ -2113,6 +2177,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         }
         installJobs[plan.key] = job
         job.start()
+        return job
     }
 
     /**
@@ -2121,10 +2186,11 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
      * 复用 [checkOne]：它先读系统里的实际版本，再拉一次 Release 判定并写回库，
      * 装完不久「可更新」就会落成「已是最新」，不用用户再手动点一次。
      * 单独开协程：复查要联网，不能卡住这个应用后续的更新/重装操作。
+     * 返回这次复查的任务（已经在复查同一个应用时返回 null），批量更新用它等收尾。
      */
-    private fun refreshAfterInstall(packageName: String) {
-        if (!refreshChecks.add(packageName)) return
-        viewModelScope.launch {
+    private fun refreshAfterInstall(packageName: String): Job? {
+        if (!refreshChecks.add(packageName)) return null
+        return viewModelScope.launch {
             try {
                 val app = graph.library.apps.value.firstOrNull { it.packageName == packageName } ?: return@launch
                 if (!app.hasRepo) return@launch

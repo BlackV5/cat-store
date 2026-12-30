@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -268,7 +269,10 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
                         pending = pending.size,
                         checking = state.checking,
                         checkProgress = state.checkProgress,
+                        updatingAll = state.updatingAll,
+                        updateAllProgress = state.updateAllProgress,
                         onCheck = { viewModel.checkUpdates() },
+                        onUpdateAll = viewModel::updateAll,
                         onPending = viewModel::openImport,
                     )
                 }
@@ -383,8 +387,8 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
 }
 
 /**
- * 概览与操作入口：数字只用来了解规模，操作只留「检查更新」一个；
- * 导入 / 导出 / 恢复全部收在右上角「⋯」菜单里，避免同一件事在页面上出现三遍。
+ * 概览与操作入口：数字只用来了解规模；有可更新应用时给出「全部更新」与「检查更新」，
+ * 没有时只留「检查全部更新」。导入 / 导出 / 恢复全部收在右上角「⋯」菜单里，避免同一件事在页面上出现三遍。
  */
 @Composable
 private fun OverviewCard(
@@ -393,7 +397,10 @@ private fun OverviewCard(
     pending: Int,
     checking: Boolean,
     checkProgress: String,
+    updatingAll: Boolean,
+    updateAllProgress: String,
     onCheck: () -> Unit,
+    onUpdateAll: () -> Unit,
     onPending: () -> Unit,
 ) {
     CatCard {
@@ -425,18 +432,57 @@ private fun OverviewCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            CatPrimaryButton(
-                // 进度直接写在按钮上，比顶部再加一条横幅更直观，也不会挤动下面的列表。
-                text = when {
-                    !checking -> "检查全部更新"
-                    checkProgress.isBlank() -> "正在检查…"
-                    else -> "检查中 $checkProgress"
-                },
-                onClick = onCheck,
-                loading = checking,
-                icon = Icons.Outlined.Refresh,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            when {
+                // 批量更新进行中：按钮直接显示进度，不额外占一行。
+                updatingAll -> CatPrimaryButton(
+                    text = if (updateAllProgress.isBlank()) {
+                        "正在更新…"
+                    } else {
+                        "正在更新 $updateAllProgress"
+                    },
+                    onClick = onUpdateAll,
+                    loading = true,
+                    icon = Icons.Outlined.SystemUpdate,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                // 有可更新应用：主操作是「全部更新」，「检查更新」降为次级按钮放在旁边。
+                updates > 0 -> Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CatPrimaryButton(
+                        text = "全部更新",
+                        onClick = onUpdateAll,
+                        icon = Icons.Outlined.SystemUpdate,
+                        enabled = !checking,
+                        modifier = Modifier.weight(1f),
+                    )
+                    CatSecondaryButton(
+                        text = if (checking) {
+                            if (checkProgress.isBlank()) "检查中" else "检查中 $checkProgress"
+                        } else {
+                            "检查更新"
+                        },
+                        onClick = onCheck,
+                        enabled = !checking,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                else -> CatPrimaryButton(
+                    // 进度直接写在按钮上，比顶部再加一条横幅更直观，也不会挤动下面的列表。
+                    text = when {
+                        !checking -> "检查全部更新"
+                        checkProgress.isBlank() -> "正在检查…"
+                        else -> "检查中 $checkProgress"
+                    },
+                    onClick = onCheck,
+                    loading = checking,
+                    icon = Icons.Outlined.Refresh,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }
