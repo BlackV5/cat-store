@@ -7,6 +7,8 @@ import com.blackv5.catstore.domain.FOLLOW_SYSTEM_COLOR
 import com.blackv5.catstore.domain.LiquidGlassMode
 import com.blackv5.catstore.domain.DarkStyle
 import com.blackv5.catstore.domain.DefaultMirrors
+import com.blackv5.catstore.domain.MAX_DOWNLOAD_CONCURRENCY
+import com.blackv5.catstore.domain.MIN_DOWNLOAD_CONCURRENCY
 import com.blackv5.catstore.domain.MirrorSetting
 import com.blackv5.catstore.domain.ThemeMode
 import kotlinx.coroutines.Dispatchers
@@ -74,12 +76,22 @@ class SettingsStore(
         return settings.copy(
             mirrors = kept + additions,
             knownMirrorIds = (known + DefaultMirrors.presetIds).toList(),
+            downloadConcurrency = settings.downloadConcurrency.coerceIn(
+                MIN_DOWNLOAD_CONCURRENCY,
+                MAX_DOWNLOAD_CONCURRENCY,
+            ),
         )
     }
 
     suspend fun setIncludePrerelease(enabled: Boolean) = update { it.copy(includePrerelease = enabled) }
 
     suspend fun setAutoCheckOnLaunch(enabled: Boolean) = update { it.copy(autoCheckOnLaunch = enabled) }
+
+    suspend fun setDownloadConcurrency(value: Int) = update {
+        it.copy(
+            downloadConcurrency = value.coerceIn(MIN_DOWNLOAD_CONCURRENCY, MAX_DOWNLOAD_CONCURRENCY),
+        )
+    }
 
     suspend fun setThemeMode(mode: ThemeMode) = update { it.copy(themeMode = mode) }
 

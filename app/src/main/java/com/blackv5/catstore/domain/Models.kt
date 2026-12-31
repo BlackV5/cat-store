@@ -57,6 +57,11 @@ enum class LiquidGlassMode { NONE, STANDARD, ULTRA }
 const val FOLLOW_SYSTEM_COLOR: Long = 0L
 const val DEFAULT_PRIMARY_COLOR: Long = 0xFF007AFFL
 
+/** 同时下载安装包的数量：默认 2，允许用户在设置里 1..6 之间调整。 */
+const val DEFAULT_DOWNLOAD_CONCURRENCY: Int = 2
+const val MIN_DOWNLOAD_CONCURRENCY: Int = 1
+const val MAX_DOWNLOAD_CONCURRENCY: Int = 6
+
 @Serializable
 data class TrackedApp(
     val packageName: String,
@@ -293,6 +298,8 @@ enum class DarkStyle {
 data class AppSettings(
     val includePrerelease: Boolean = false,
     val autoCheckOnLaunch: Boolean = true,
+    /** 同时下载安装包的数量上限（1..6）；超出上限的应用排队等待。 */
+    val downloadConcurrency: Int = DEFAULT_DOWNLOAD_CONCURRENCY,
     /**
      * 用户看到的镜像顺序就是这一份，读盘时不再按默认列表重排。
      *

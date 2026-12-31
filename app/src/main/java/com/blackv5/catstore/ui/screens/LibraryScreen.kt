@@ -387,8 +387,8 @@ fun LibraryScreen(state: StoreUiState, viewModel: StoreViewModel) {
 }
 
 /**
- * 概览与操作入口：数字只用来了解规模；有可更新应用时给出「全部更新」与「检查更新」，
- * 没有时只留「检查全部更新」。导入 / 导出 / 恢复全部收在右上角「⋯」菜单里，避免同一件事在页面上出现三遍。
+ * 概览与操作入口：数字只用来了解规模；底部固定是「全部更新」+「检查更新」，
+ * 没有可更新应用时「全部更新」置灰而不是隐藏。导入 / 导出 / 恢复全部收在右上角「⋯」菜单里，避免同一件事在页面上出现三遍。
  */
 @Composable
 private fun OverviewCard(
@@ -446,8 +446,8 @@ private fun OverviewCard(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                // 有可更新应用：主操作是「全部更新」，「检查更新」降为次级按钮放在旁边。
-                updates > 0 -> Row(
+                // 「全部更新」始终在：没有可更新应用或正在检查时置灰，而不是藏起来让人找不到。
+                else -> Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -455,7 +455,7 @@ private fun OverviewCard(
                         text = "全部更新",
                         onClick = onUpdateAll,
                         icon = Icons.Outlined.SystemUpdate,
-                        enabled = !checking,
+                        enabled = !checking && updates > 0,
                         modifier = Modifier.weight(1f),
                     )
                     CatSecondaryButton(
@@ -469,19 +469,6 @@ private fun OverviewCard(
                         modifier = Modifier.weight(1f),
                     )
                 }
-
-                else -> CatPrimaryButton(
-                    // 进度直接写在按钮上，比顶部再加一条横幅更直观，也不会挤动下面的列表。
-                    text = when {
-                        !checking -> "检查全部更新"
-                        checkProgress.isBlank() -> "正在检查…"
-                        else -> "检查中 $checkProgress"
-                    },
-                    onClick = onCheck,
-                    loading = checking,
-                    icon = Icons.Outlined.Refresh,
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
         }
     }

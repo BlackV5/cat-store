@@ -110,6 +110,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
         }
         viewModelScope.launch {
             graph.settings.settings.collect { settings ->
+                graph.downloader.setConcurrency(settings.downloadConcurrency)
                 _state.update { it.copy(settings = settings) }
             }
         }
@@ -405,7 +406,7 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
      * 而不是等一个装完再开始下一个。
      *
      * - 解析 Release 受 [updateResolveGate] 限制，最多 3 个应用同时请求；
-     * - 下载由 PayloadDownloader 的并发信号量排队（2 个同时下），多出来的显示「排队等待其他下载」；
+     * - 下载由 PayloadDownloader 的并发名额排队（默认 2 个，可在设置里改 1..6），多出来的显示「排队等待其他下载」；
      * - 提交安装由 [installGate] 串行化，因为系统同一时间只接受一个待确认的安装流程。
      *
      * 于是多个应用会同时出现在下载 / 排队 / 安装状态里，安装按完成顺序一个个确认，直到全部装完。
@@ -1026,6 +1027,11 @@ class StoreViewModel(private val graph: AppGraph) : ViewModel() {
 
     fun setAutoCheckOnLaunch(enabled: Boolean) {
         viewModelScope.launch { graph.settings.setAutoCheckOnLaunch(enabled) }
+    }
+
+    /** 修改同时下载的应用数量；下载器在 settings 收集里同步上限，正在排队的下载会立刻按新值放行。 */
+    fun setDownloadConcurrency(value: Int) {
+        viewModelScope.launch { graph.settings.setDownloadConcurrency(value) }
     }
 
     fun setThemeMode(mode: ThemeMode) {

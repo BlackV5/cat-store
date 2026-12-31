@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
@@ -38,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +62,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.blackv5.catstore.BuildConfig
 import com.blackv5.catstore.data.MirrorResolver
+import com.blackv5.catstore.domain.MAX_DOWNLOAD_CONCURRENCY
+import com.blackv5.catstore.domain.MIN_DOWNLOAD_CONCURRENCY
 import com.blackv5.catstore.domain.MirrorSetting
 import com.blackv5.catstore.domain.MirrorTestResult
 import com.blackv5.catstore.ui.StoreUiState
@@ -98,6 +102,7 @@ import kotlin.math.abs
 fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
     var addDialog by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<MirrorSetting?>(null) }
+    var concurrencyDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     CatGlassScreen(
@@ -118,6 +123,18 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
                     title = "启动时检查更新",
                     checked = state.settings.autoCheckOnLaunch,
                     onCheckedChange = viewModel::setAutoCheckOnLaunch,
+                )
+                CatDivider()
+                CatListRow(
+                    title = "下载并发数",
+                    summary = "全部更新时同时下载的应用数量（$MIN_DOWNLOAD_CONCURRENCY–$MAX_DOWNLOAD_CONCURRENCY）",
+                    trailing = {
+                        CatMenuPill(
+                            text = "${state.settings.downloadConcurrency} 个",
+                            expandable = true,
+                        )
+                    },
+                    onClick = { concurrencyDialog = true },
                 )
             }
         }
@@ -287,6 +304,91 @@ fun SettingsScreen(state: StoreUiState, viewModel: StoreViewModel) {
             },
         )
     }
+
+    if (concurrencyDialog) {
+        ConcurrencyDialog(
+            current = state.settings.downloadConcurrency,
+            onDismiss = { concurrencyDialog = false },
+            onSelect = { value ->
+                viewModel.setDownloadConcurrency(value)
+                concurrencyDialog = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun ConcurrencyDialog(
+    current: Int,
+    onDismiss: () -> Unit,
+    onSelect: (Int) -> Unit,
+) {
+    var selected by remember(current) { mutableIntStateOf(current) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = CatShape.alert,
+        containerColor = catFloatingBarColor(),
+        title = {
+            Text(
+                text = "下载并发数",
+                style = MaterialTheme.typography.titleMedium,
+            )
+        },
+        text = {
+            Column {
+                Text(
+                    text = "同时下载的应用数量，超过这个数量的应用会排队等待；安装仍然按系统确认一个个进行。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    for (value in MIN_DOWNLOAD_CONCURRENCY..MAX_DOWNLOAD_CONCURRENCY) {
+                        val active = value == selected
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .clip(CatShape.pill)
+                                .background(
+                                    if (active) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                                    },
+                                )
+                                .clickable { selected = value },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = value.toString(),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (active) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            CatPrimaryButton(
+                text = "确定",
+                onClick = { onSelect(selected) },
+            )
+        },
+        dismissButton = {
+            CatTextButton(text = "取消", onClick = onDismiss)
+        },
+    )
 }
 
 /** 拖动换位的阈值：位移超过相邻行高度的这个比例就换位。 */

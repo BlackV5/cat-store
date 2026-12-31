@@ -4,6 +4,8 @@ import android.content.Context
 import com.blackv5.catstore.diagnostics.Diagnostics
 import com.blackv5.catstore.domain.DownloadProgress
 import com.blackv5.catstore.domain.DownloadedPayload
+import com.blackv5.catstore.domain.MAX_DOWNLOAD_CONCURRENCY
+import com.blackv5.catstore.domain.MIN_DOWNLOAD_CONCURRENCY
 import com.blackv5.catstore.domain.MirrorSetting
 import com.blackv5.catstore.domain.ReleaseAsset
 import kotlinx.coroutines.CancellationException
@@ -11,6 +13,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -45,13 +51,41 @@ class PayloadDownloader(
         get() = File(context.filesDir, "payloads").apply { mkdirs() }
 
     /**
-     * 同时下载的安装包数量上限。
+     * 同时下载的安装包数量上限（可在设置里调整，1..6）。
      *
      * 以前是「点几个下几个」：几个大包一起挤同一条代理链路，谁都慢，失败率也高，
-     * 而且缓存回收会在别人还在写文件时把条目算进去。限成两个后仍然能并行，
+     * 而且缓存回收会在别人还在写文件时把条目算进去。改成受控并发后仍然能并行，
      * 但排队的那几个会明确显示「排队等待其他下载」，不会看起来像卡住。
+     *
+     * 不用固定的 Semaphore：上限要能在下载中途改（设置页改完，排队中的下载按新上限立刻放行/继续排队），
+     * 这里用「当前进行数」+「上限」两个 StateFlow 自己控制名额，释放和收紧都不依赖初始许可数。
      */
-    private val slots = kotlinx.coroutines.sync.Semaphore(MAX_PARALLEL_DOWNLOADS)
+    private val running = MutableStateFlow(0)
+    private val limit = MutableStateFlow(MAX_PARALLEL_DOWNLOADS)
+
+    /** 设置页修改并发数后调用；对正在进行的下载立即生效。 */
+    fun setConcurrency(value: Int) {
+        limit.value = value.coerceIn(MIN_DOWNLOAD_CONCURRENCY, MAX_DOWNLOAD_CONCURRENCY)
+    }
+
+    private fun tryAcquireSlot(): Boolean {
+        while (true) {
+            val current = running.value
+            if (current >= limit.value) return false
+            if (running.compareAndSet(current, current + 1)) return true
+        }
+    }
+
+    /** 拿不到名额就挂起，直到有人释放或上限被调大（两者都通过 StateFlow 唤醒）。 */
+    private suspend fun acquireSlot() {
+        while (!tryAcquireSlot()) {
+            combine(running, limit) { active, max -> active < max }.first { it }
+        }
+    }
+
+    private fun releaseSlot() {
+        running.update { (it - 1).coerceAtLeast(0) }
+    }
 
     /** 已下载且大小对得上的安装包；不存在或大小不符时返回 null。 */
     fun cached(asset: ReleaseAsset, owner: String, repo: String): File? {
@@ -100,15 +134,15 @@ class PayloadDownloader(
             return@withContext DownloadedPayload(cachedFile, digestHex(asset), "本地缓存")
         }
 
-        if (!slots.tryAcquire()) {
+        if (!tryAcquireSlot()) {
             // 探测前就得给出反馈：排队时界面上的文案要说明「在等别人」，而不是停在「准备下载」。
             onProgress(DownloadProgress(0L, asset.size.takeIf { it > 0L }, "排队等待其他下载"))
-            slots.acquire()
+            acquireSlot()
         }
         try {
             fetchFromSources(asset, owner, repo, tag, mirrors, onProgress)
         } finally {
-            slots.release()
+            releaseSlot()
         }
     }
 
@@ -373,8 +407,8 @@ class PayloadDownloader(
         const val BUFFER_SIZE = 64 * 1024
         const val PROGRESS_INTERVAL_MS = 120L
 
-        /** 并发下载上限：留出并行度，又不至于把代理链路挤到集体超时。 */
-        const val MAX_PARALLEL_DOWNLOADS = 2
+        /** 默认并发下载上限：留出并行度，又不至于把代理链路挤到集体超时。 */
+        const val MAX_PARALLEL_DOWNLOADS = com.blackv5.catstore.domain.DEFAULT_DOWNLOAD_CONCURRENCY
 
         /** 缓存里最多留 6 份安装包，超过 14 天的直接回收。 */
         const val CACHE_KEEP = 6
