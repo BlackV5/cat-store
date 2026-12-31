@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -66,6 +67,11 @@ fun LiquidToggle(
     val animationScope = rememberCoroutineScope()
     var didDrag by remember { mutableStateOf(false) }
     var fraction by remember { mutableFloatStateOf(if (selected()) 1f else 0f) }
+    // DampedDragAnimation 用 remember 建一次，回调里读的 selected / onSelect 必须是「最新的」：
+    // 直接捕获参数会永远停留在首次组合那一帧的状态（比如开关初始为开、关掉后再也打不开，
+    // 或初始为关、打开后关不上）。和 LiquidBottomTabs 之前修过的是同一类问题。
+    val selectedLatest by rememberUpdatedState(selected)
+    val onSelectLatest by rememberUpdatedState(onSelect)
     val dampedDragAnimation = remember(animationScope) {
         DampedDragAnimation(
             animationScope = animationScope,
@@ -78,11 +84,11 @@ fun LiquidToggle(
             onDragStopped = {
                 if (didDrag) {
                     fraction = if (targetValue >= 0.5f) 1f else 0f
-                    onSelect(fraction == 1f)
+                    onSelectLatest(fraction == 1f)
                     didDrag = false
                 } else {
-                    fraction = if (selected()) 0f else 1f
-                    onSelect(fraction == 1f)
+                    fraction = if (selectedLatest()) 0f else 1f
+                    onSelectLatest(fraction == 1f)
                 }
             },
             onDrag = { _, dragAmount ->
@@ -102,8 +108,8 @@ fun LiquidToggle(
                 dampedDragAnimation.updateValue(fraction)
             }
     }
-    LaunchedEffect(selected) {
-        snapshotFlow { selected() }
+    LaunchedEffect(Unit) {
+        snapshotFlow { selectedLatest() }
             .collectLatest { isSelected ->
                 val target = if (isSelected) 1f else 0f
                 if (target != fraction) {
